@@ -29,6 +29,6 @@ jobs:
       - name: Link project
         run: supabase link --project-ref "$PROJECT_REF"
       - name: Apply database migrations
-        run: supabase db push
+        run: supabase db push --remote
       - name: Deploy API edge function
         run: supabase functions deploy api --no-verify-jwt --project-ref "$PROJECT_REF"
