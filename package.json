@@ -5,15 +5,12 @@
   "type": "module",
   "description": "FMT Lite 1.1 - web edition of the FMT commodity/F&O/equity broker back-office",
   "scripts": {
-    "server": "node --no-warnings server/index.js",
-    "client": "npm --prefix client run dev",
+    "setup": "cd server && npm install && cd ../client && npm install",
+    "build": "cd client && npm install && npm run build",
+    "server": "cd server && node --no-warnings index.js",
+    "client": "cd client && npm run dev",
     "dev": "concurrently -n api,web -c cyan,magenta \"npm run server\" \"npm run client\"",
-    "build": "npm --prefix client install && npm --prefix client run build",
-    "start": "npm run build && node --no-warnings server/index.js",
-    "postinstall": "npm --prefix client install"
-  },
-  "dependencies": {
-    "express": "^4.21.2"
+    "start": "npm run build && npm run server"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

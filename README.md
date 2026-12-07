@@ -214,7 +214,37 @@ FMT lite 1.1/
 
 ---
 
-## 7. Notes
+## 7. Deploy to the web (free)
+
+The backend is self-contained in `server/` (Express + `node:sqlite`) and serves the built
+client from `client/dist`. Any host that runs **Node 22+** works. A `render.yaml` blueprint is
+included.
+
+**Build command:** `cd client && npm install && npm run build && cd ../server && npm install`
+**Start command:** `cd server && npm start`
+**Node version:** 22+ (pinned in `.node-version` / `NODE_VERSION`)
+
+### Render (blueprint included)
+1. Push this repo to GitHub (done).
+2. Render dashboard → **New ▸ Blueprint** → pick the repo → **Apply**. It reads `render.yaml`.
+3. Wait for build; open the `*.onrender.com` URL.
+
+> Free tier filesystem is **ephemeral** — the SQLite DB resets to the seeded demo on each
+> restart. For permanent data, upgrade the service to a paid plan and uncomment the `disk` +
+> `FMT_DB` blocks in `render.yaml` (puts the DB on a persistent volume).
+
+### Other free Node hosts
+| Host | Free tier | Persistent SQLite | Notes |
+|------|-----------|-------------------|-------|
+| **Render** | yes (sleeps when idle) | paid disk only | blueprint included |
+| **Fly.io** | small always-on allowance | yes (free volume) | best for keeping data; needs a Dockerfile/`fly launch` |
+| **Koyeb** | one free web service | ephemeral | simple Git deploy |
+| **Railway** | trial credit, then paid | yes (volume) | easiest UX |
+| **Replit** | yes | yes (on Reserved VM) | run in-browser |
+
+---
+
+## 8. Notes
 
 - **Demo data** is seeded on first run (one company, 4 clients, commodities, contracts, tax masters,
   day books, equity scrips). Delete `server/data/fmt.db` and restart to reset to a clean seed.

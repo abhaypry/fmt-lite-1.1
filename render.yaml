@@ -1,0 +1,24 @@
+# Render Blueprint — deploys FMT Lite 1.1 as a single Node web service.
+# Backend lives in server/ (Express + node:sqlite) and serves the built client
+# from client/dist. In Render: New ▸ Blueprint ▸ pick this repo; Render reads this file.
+services:
+  - type: web
+    name: fmt-lite
+    runtime: node
+    plan: free                      # free tier filesystem is EPHEMERAL (db reseeds on restart)
+    branch: main
+    rootDir: .
+    buildCommand: cd client && npm install && npm run build && cd ../server && npm install
+    startCommand: cd server && npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22.22.2"
+      # Free tier has no persistent disk → the DB resets to the seeded demo on each
+      # restart/redeploy. For PERMANENT data: upgrade to a paid plan, add the disk
+      # block below, and uncomment FMT_DB so the DB lives on the mounted volume.
+      # - key: FMT_DB
+      #   value: /var/data/fmt.db
+    # disk:
+    #   name: fmt-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
