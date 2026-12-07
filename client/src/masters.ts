@@ -5,6 +5,18 @@ export interface Field { name: string; label: string; type?: FieldType; width?: 
 export interface MasterDef { table: string; title: string; sub: string;
   fields: Field[]; grid: string[]; keys: string[]; scoped?: ('CO_CODE'|'YR_CODE'|'EXCN_CODE')[]; }
 
+// Screen layout used by FMT Pro for each master:
+//  prop = key fields + Name/Value grid (Exchange, Contract, Terminal User)
+//  form = key fields + labelled field panel (Symbol, Client, Account, Opening Balance)
+//  list = list on the left, detail on the right (Client Type, Instrument, BS Group, Day Book)
+export type Layout = 'prop' | 'form' | 'list';
+export const LAYOUT: Record<string, Layout> = {
+  EXCN_MAST: 'prop', CONT_MAST: 'prop', UTID_MAST: 'prop', COMP_PARM: 'prop', COMP_REMK: 'prop',
+  CMDT_MAST: 'form', EQSC_MAST: 'form', ACCT_MAST: 'form', ACCT_OPBL: 'form', MEMB_MAST: 'form', MEMB_OPBL: 'form',
+  BSGR_MAST: 'list', CLTY_MAST: 'list', INST_MAST: 'list', DYBK_PARM: 'list', STAX_MAST: 'list',
+  LEDR_PARM: 'list', SETL_PARM: 'list', USER_MAST: 'list',
+};
+
 import { api } from './api';
 
 const excnOpts = () => api.master('EXCN_MAST').then((r: any[]) =>
@@ -22,7 +34,7 @@ export const DEFS: Record<string, MasterDef> = {
     fields: [{name:'EXCN_CODE',label:'Exchange Code',req:true},{name:'EXCN_NAME',label:'Exchange Name',req:true},
       {name:'CITY',label:'City'},{name:'STATE',label:'State'},{name:'PHONE',label:'Phone'},{name:'EMAIL',label:'Email'}] },
 
-  CMDT_MAST: { table: 'CMDT_MAST', title: 'Commodity Master', sub: 'Tradable commodities / symbols', keys:['CO_CODE','EXCN_CODE','CMD_CODE'], scoped:['CO_CODE'],
+  CMDT_MAST: { table: 'CMDT_MAST', title: 'Symbol Master', sub: 'Tradable commodities / symbols (scripts)', keys:['CO_CODE','EXCN_CODE','CMD_CODE'], scoped:['CO_CODE'],
     grid: ['EXCN_CODE','CMD_CODE','CMD_NAME','CMD_GROP','LOT_SIZE','RAT_UNIT','STT_OPT'],
     fields:[{name:'EXCN_CODE',label:'Exchange',type:'select',options:excnOpts,req:true},
       {name:'CMD_CODE',label:'Commodity Code',req:true},{name:'CMD_NAME',label:'Commodity Name',req:true},

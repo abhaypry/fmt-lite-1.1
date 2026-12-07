@@ -1,24 +1,48 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, Ctx } from './api';
-import { MENU, MenuNode } from './menu';
+import { MENU, MenuNode, TOOLBAR1, TOOLBAR2, ToolBtn } from './menu';
 import { MasterGrid } from './components/MasterGrid';
+import { WinCtx } from './components/fmt';
 import { Dashboard, RateRegister, Trades, Options, PositionAction, Margins, Demat, Voucher, Settlement, Reports, Import, Backup, Calc, BankData, OptionPosting, ChangePassword, Utility, Planned } from './pages';
 
+/* ---------------- theme (light / dark) ---------------- */
+function useTheme() {
+  const [theme, setTheme] = useState<string>(() => localStorage.getItem('fmt_theme') || 'light');
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('fmt_theme', theme); }, [theme]);
+  return [theme, () => setTheme(t => (t === 'light' ? 'dark' : 'light'))] as const;
+}
+function ThemeBtn({ theme, toggle }: { theme: string; toggle: () => void }) {
+  return <button className="sm" title="Switch light / dark theme" onClick={toggle}>{theme === 'light' ? '☾ Dark' : '☀ Light'}</button>;
+}
+
 export default function App() {
+  const [theme, toggle] = useTheme();
   const [user, setUser] = useState<any>(() => JSON.parse(sessionStorage.getItem('fmt_user') || 'null'));
   const [ctx, setCtx] = useState<Ctx | null>(() => JSON.parse(sessionStorage.getItem('fmt_ctx') || 'null'));
   const [companies, setCompanies] = useState<any[]>([]);
+  useEffect(() => { if (user) api.companies().then(setCompanies).catch(() => {}); }, [user]);
 
-  if (!user) return <Login onDone={u => { setUser(u); sessionStorage.setItem('fmt_user', JSON.stringify(u)); }} />;
-  if (!ctx) return <PickCompany user={user} onDone={(c) => { setCtx(c); sessionStorage.setItem('fmt_ctx', JSON.stringify(c)); }} companies={companies} setCompanies={setCompanies} />;
-
-  return <Shell user={user} ctx={ctx} companies={companies}
+  const themeBtn = <ThemeBtn theme={theme} toggle={toggle} />;
+  if (!user) return <Login themeBtn={themeBtn} onDone={u => { setUser(u); sessionStorage.setItem('fmt_user', JSON.stringify(u)); }} />;
+  if (!ctx) return <PickCompany themeBtn={themeBtn} user={user} companies={companies}
+    onExit={() => { sessionStorage.clear(); setUser(null); }}
+    onDone={c => { setCtx(c); sessionStorage.setItem('fmt_ctx', JSON.stringify(c)); }} />;
+  return <Shell themeBtn={themeBtn} user={user} ctx={ctx} companies={companies}
     onLogout={() => { sessionStorage.clear(); setUser(null); setCtx(null); }}
     onSwitch={() => { sessionStorage.removeItem('fmt_ctx'); setCtx(null); }} />;
 }
 
-/* ---------------- Login ---------------- */
-function Login({ onDone }: { onDone: (u: any) => void }) {
+/* ---------------- Login Screen ---------------- */
+function SplashSide({ children }: { children?: any }) {
+  return (
+    <div className="splash-side">
+      {children}
+      <div className="brand">FMT</div>
+      <div className="credit">Broker back-office for MCX · NCDEX · NSE · BSE<br />Web edition</div>
+    </div>
+  );
+}
+function Login({ onDone, themeBtn }: { onDone: (u: any) => void; themeBtn: any }) {
   const [u, setU] = useState('Administrator');
   const [p, setP] = useState('');
   const [err, setErr] = useState('');
@@ -28,118 +52,234 @@ function Login({ onDone }: { onDone: (u: any) => void }) {
     try { onDone(await api.login(u, p)); } catch (ex: any) { setErr(ex.message); } finally { setBusy(false); }
   }
   return (
-    <div className="login-wrap">
-      <form className="login-card" onSubmit={go}>
-        <div className="brand">FMT <span>Lite</span> 1.1</div>
-        <div className="sub">Broker Back-Office · Web Edition</div>
-        <div className="field"><label>User ID / Name</label><input value={u} onChange={e => setU(e.target.value)} autoFocus /></div>
-        <div className="field"><label>Password</label><input type="password" value={p} onChange={e => setP(e.target.value)} /></div>
-        {err && <div className="err">{err}</div>}
-        <button className="primary" style={{ width: '100%', marginTop: 6 }} disabled={busy}>{busy ? 'Signing in…' : 'Sign In'}</button>
-        <div className="muted" style={{ fontSize: 11, marginTop: 14 }}>Demo login — user <b>Administrator</b>, password <b>admin</b></div>
-      </form>
+    <div className="splash">
+      <div className="splash-card">
+        <div className="splash-head"><h1>Forward Market Trading System</h1><span className="ver">FMT Lite 1.1</span><span style={{ marginLeft: 'auto' }}>{themeBtn}</span></div>
+        <div className="splash-body">
+          <SplashSide />
+          <form className="splash-main" onSubmit={go}>
+            <div className="dlg-title">🔐 Login Screen</div>
+            <div className="kv">
+              <label>User Id / Name</label><input value={u} onChange={e => setU(e.target.value)} autoFocus />
+              <label>Password</label><input type="password" value={p} onChange={e => setP(e.target.value)} />
+            </div>
+            {err && <div className="err" style={{ marginLeft: 132 }}>{err}</div>}
+            <div className="right" style={{ marginTop: 18 }}>
+              <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'OK'}</button>
+            </div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 18 }}>Demo login: user <b>Administrator</b>, password <b>admin</b></div>
+          </form>
+        </div>
+      </div>
     </div>
   );
 }
 
-/* ---------------- Company / Year picker ---------------- */
-function PickCompany({ user, onDone, companies, setCompanies }: any) {
+/* ---------------- Company Selection ---------------- */
+function PickCompany({ user, companies, onDone, onExit, themeBtn }: any) {
   const [co, setCo] = useState('');
   const [years, setYears] = useState<any[]>([]);
   const [yr, setYr] = useState('');
-  useEffect(() => { api.companies().then((c: any[]) => { setCompanies(c); if (c[0]) setCo(c[0].CO_CODE); }); }, []);
-  useEffect(() => { if (co) api.years(co).then((y: any[]) => { setYears(y); if (y[0]) setYr(y[0].YR_CODE); }); }, [co]);
+  useEffect(() => { if (!co && companies[0]) setCo(companies[0].CO_CODE); }, [companies]);
+  useEffect(() => { if (co) api.years(co).then((y: any[]) => { setYears(y); setYr(y[0]?.YR_CODE || ''); }); }, [co]);
   return (
-    <div className="login-wrap">
-      <div className="login-card">
-        <div className="brand">Select <span>Company</span></div>
-        <div className="sub">Welcome, {user.US_NAME}</div>
-        <div className="field"><label>Company</label><select value={co} onChange={e => setCo(e.target.value)}>
-          {companies.map((c: any) => <option key={c.CO_CODE} value={c.CO_CODE}>{c.CO_CODE} — {c.CO_NAME}</option>)}</select></div>
-        <div className="field"><label>Financial Year</label><select value={yr} onChange={e => setYr(e.target.value)}>
-          {years.map((y: any) => <option key={y.YR_CODE} value={y.YR_CODE}>{y.YR_NAME}</option>)}</select></div>
-        <button className="primary" style={{ width: '100%', marginTop: 6 }} disabled={!co || !yr}
-          onClick={() => onDone({ co, yr, user: user.US_CODE })}>Open</button>
+    <div className="splash">
+      <div className="splash-card">
+        <div className="splash-head"><h1>Company Selection</h1><span className="ver">Welcome, {user.US_NAME}</span><span style={{ marginLeft: 'auto' }}>{themeBtn}</span></div>
+        <div className="splash-body">
+          <SplashSide />
+          <form className="splash-main" onSubmit={e => { e.preventDefault(); if (co && yr) onDone({ co, yr, user: user.US_CODE }); }}>
+            <div className="kv">
+              <label>Company</label>
+              <select value={co} onChange={e => setCo(e.target.value)} autoFocus>
+                {companies.map((c: any) => <option key={c.CO_CODE} value={c.CO_CODE}>{c.CO_CODE} - {c.CO_NAME}</option>)}</select>
+              <label>Select Year</label>
+              <select value={yr} onChange={e => setYr(e.target.value)}>
+                {years.map((y: any) => <option key={y.YR_CODE} value={y.YR_CODE}>{y.YR_NAME || y.YR_CODE}</option>)}</select>
+            </div>
+            <div className="right" style={{ marginTop: 22 }}>
+              <button className="primary" disabled={!co || !yr}><u className="ak">S</u>elect</button>
+              <button type="button" onClick={onExit}>E<u className="ak">x</u>it</button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );
 }
 
-/* ---------------- Shell + menu + router ---------------- */
-function Shell({ user, ctx, companies, onLogout, onSwitch }: any) {
-  const [view, setView] = useState('dashboard');
-  const [label, setLabel] = useState('Dashboard');
-  const company = companies.find((c: any) => c.CO_CODE === ctx.co);
+/* ---------------- MDI shell ---------------- */
+interface Tab { id: string; view: string; label: string }
 
-  function render() {
-    if (view === 'dashboard') return <Dashboard ctx={ctx} company={company} />;
-    if (view.startsWith('m:')) return <MasterGrid table={view.slice(2)} ctx={ctx} />;
-    if (view === 'rates') return <RateRegister ctx={ctx} />;
-    if (view === 'trades') return <Trades ctx={ctx} />;
-    if (view === 'opening') return <Trades ctx={ctx} opening />;
-    if (view.startsWith('options:')) return <Options ctx={ctx} segment={view.split(':')[1]} />;
-    if (view.startsWith('posaction:')) return <PositionAction ctx={ctx} mode={view.split(':')[1] as 'C' | 'D'} />;
-    if (view === 'margins') return <Margins ctx={ctx} />;
-    if (view === 'demat') return <Demat ctx={ctx} />;
-    if (view === 'bankdata') return <BankData ctx={ctx} />;
-    if (view.startsWith('voucher:')) return <Voucher ctx={ctx} dbCode={view.split(':')[1]} />;
-    if (view === 'settle') return <Settlement ctx={ctx} />;
-    if (view === 'optsettle') return <OptionPosting ctx={ctx} />;
-    if (view === 'changepw') return <ChangePassword ctx={ctx} />;
-    if (view.startsWith('util:')) return <Utility ctx={ctx} action={view.slice(5)} />;
-    if (view.startsWith('rptdb:')) return <Reports ctx={ctx} kind="dbook" arg={view.split(':')[1]} />;
-    if (view.startsWith('rpt:')) return <Reports ctx={ctx} kind={view.split(':')[1]} />;
-    if (view.startsWith('import:')) return <Import ctx={ctx} excnCode={view.split(':')[1]} />;
-    if (view === 'backup') return <Backup />;
-    if (view === 'calc') return <Calc />;
-    return <Planned label={label} />;
-  }
+function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
+  const company = companies.find((c: any) => c.CO_CODE === ctx.co);
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState<string>('');
+
+  const open = useCallback((view: string, label: string) => {
+    if (view === '__exit') { onLogout(); return; }
+    if (view === '__switch') { onSwitch(); return; }
+    const id = view + '|' + label;
+    setTabs(t => (t.some(x => x.id === id) ? t : [...t, { id, view, label }]));
+    setActive(id);
+  }, [onLogout, onSwitch]);
+  const close = useCallback((id: string) => {
+    setTabs(t => {
+      const i = t.findIndex(x => x.id === id);
+      const next = t.filter(x => x.id !== id);
+      setActive(a => (a === id ? (next[i] || next[i - 1])?.id || '' : a));
+      return next;
+    });
+  }, []);
+
+  // F12 = calculator (as in FMT), Ctrl+F4 = close window
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'F12') { e.preventDefault(); open('calc', 'Calculator'); }
+      if (e.key === 'F4' && e.ctrlKey && active) { e.preventDefault(); close(active); }
+    };
+    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
+  }, [open, close, active]);
+
+  const menu: MenuNode[] = useMemo(() => [...MENU, { label: 'EXIT', children: [
+    { label: 'Change Company / Year', view: '__switch' },
+    { label: 'Log Out', view: '__exit' },
+  ] }], []);
+  const month = new Date().toLocaleString('en-IN', { month: '2-digit' });
 
   return (
     <div className="shell">
-      <div className="topbar">
-        <div className="logo">FMT <span>Lite</span> 1.1</div>
-        <div className="ctx">{company?.CO_NAME} · FY {ctx.yr}</div>
-        <div className="spacer" />
-        <div className="ctx">👤 {user.US_NAME}</div>
-        <button className="sm" onClick={onSwitch}>Switch Co</button>
-        <button className="sm" onClick={onLogout}>Logout</button>
+      <MenuBar menu={menu} onPick={open} right={<>{themeBtn}</>} />
+      <ToolRow cls="toolbar1" items={TOOLBAR1} onPick={open} onExit={onLogout} />
+      <ToolRow cls="toolbar2" items={TOOLBAR2} onPick={open} />
+      <div className="tabs">
+        <div className={'tab' + (!active ? ' active' : '')} onClick={() => setActive('')}><span>⌂ Home</span></div>
+        {tabs.map(t => (
+          <div key={t.id} className={'tab' + (t.id === active ? ' active' : '')} onClick={() => setActive(t.id)} title={t.label}>
+            <span>{t.label}</span>
+            <button className="x" title="Close (Ctrl+F4)" onClick={e => { e.stopPropagation(); close(t.id); }}>×</button>
+          </div>
+        ))}
       </div>
-      <div className="sidebar">
-        <div className="mtree">
-          <div className={'node' + (view === 'dashboard' ? ' active' : '')} onClick={() => { setView('dashboard'); setLabel('Dashboard'); }}>🏠 Dashboard</div>
-          {MENU.map((g) => <Group key={g.label} node={g} depth={0} view={view} onPick={(v, l) => { setView(v); setLabel(l); }} />)}
-        </div>
+      <div className="workspace">
+        {!active && <Dashboard ctx={ctx} company={company} onOpen={open} />}
+        {tabs.map(t => (
+          <div key={t.id} className="mdi-window" style={{ display: t.id === active ? undefined : 'none' }}>
+            <WinCtx.Provider value={{ close: () => close(t.id), open }}>
+              <Screen view={t.view} label={t.label} ctx={ctx} />
+            </WinCtx.Provider>
+          </div>
+        ))}
       </div>
-      <div className="content">{render()}</div>
+      <div className="statusbar">
+        <div>{ctx.co}</div>
+        <div style={{ minWidth: 180 }}>{company?.CO_NAME}</div>
+        <div>FY<b>{ctx.yr}</b></div>
+        <div>User<b>{user.US_CODE || user.US_NAME}</b></div>
+        <div>FNOSUD</div>
+        <div>{month}</div>
+        <div className="grow">{tabs.find(t => t.id === active)?.label || 'Ready'}</div>
+        <div>F2 Help List · Alt+letter buttons · F12 Calculator</div>
+      </div>
     </div>
   );
 }
 
-function Group({ node, depth, view, onPick }: { node: MenuNode; depth: number; view: string; onPick: (v: string, l: string) => void }) {
-  const [open, setOpen] = useState(depth === 0 ? false : true);
-  const hasKids = !!node.children?.length;
-  if (depth === 0) {
-    return (
-      <div>
-        <div className="grp" style={{ cursor: 'pointer' }} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {node.label}</div>
-        {open && node.children!.map(c => <Group key={c.label} node={c} depth={1} view={view} onPick={onPick} />)}
-      </div>
-    );
-  }
-  if (hasKids) {
-    return (
-      <div>
-        <div className="node" onClick={() => setOpen(!open)}><span className="caret">{open ? '▾' : '▸'}</span>{node.label}</div>
-        {open && <div className="kids">{node.children!.map(c => <Group key={c.label} node={c} depth={depth + 1} view={view} onPick={onPick} />)}</div>}
-      </div>
-    );
-  }
-  const active = node.view === view;
+function Screen({ view, label, ctx }: { view: string; label: string; ctx: Ctx }) {
+  if (view.startsWith('m:')) return <MasterGrid table={view.slice(2)} ctx={ctx} />;
+  if (view === 'rates') return <RateRegister ctx={ctx} />;
+  if (view === 'trades') return <Trades ctx={ctx} title={label} />;
+  if (view === 'opening') return <Trades ctx={ctx} opening />;
+  if (view.startsWith('options:')) return <Options ctx={ctx} segment={view.split(':')[1]} />;
+  if (view.startsWith('posaction:')) return <PositionAction ctx={ctx} mode={view.split(':')[1] as 'C' | 'D'} />;
+  if (view === 'margins') return <Margins ctx={ctx} />;
+  if (view === 'demat') return <Demat ctx={ctx} />;
+  if (view === 'bankdata') return <BankData ctx={ctx} />;
+  if (view.startsWith('voucher:')) return <Voucher ctx={ctx} dbCode={view.split(':')[1]} />;
+  if (view === 'settle') return <Settlement ctx={ctx} title={label} />;
+  if (view === 'optsettle') return <OptionPosting ctx={ctx} />;
+  if (view === 'changepw') return <ChangePassword ctx={ctx} />;
+  if (view.startsWith('util:')) return <Utility ctx={ctx} action={view.slice(5)} />;
+  if (view.startsWith('rptdb:')) return <Reports ctx={ctx} kind="dbook" arg={view.split(':')[1]} label={label} />;
+  if (view.startsWith('rpt:')) return <Reports ctx={ctx} kind={view.split(':')[1]} label={label} />;
+  if (view.startsWith('import:')) return <Import ctx={ctx} excnCode={view.split(':')[1]} />;
+  if (view === 'backup') return <Backup />;
+  if (view === 'calc') return <Calc />;
+  return <Planned label={label} />;
+}
+
+/* ---------------- menu bar with cascading dropdowns ---------------- */
+function useOutside(ref: React.RefObject<HTMLElement>, fn: () => void) {
+  useEffect(() => {
+    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) fn(); };
+    document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
+  }, [ref, fn]);
+}
+function MenuBar({ menu, onPick, right }: { menu: MenuNode[]; onPick: (v: string, l: string) => void; right?: any }) {
+  const [open, setOpen] = useState(-1);
+  const ref = useRef<HTMLDivElement>(null);
+  const shut = useCallback(() => setOpen(-1), []);
+  useOutside(ref, shut);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(-1);
+      // Alt+M / Alt+T / Alt+R / Alt+U / Alt+I / Alt+E open the top menus
+      if (e.altKey && !e.ctrlKey) {
+        const i = menu.findIndex(m => m.label[0].toLowerCase() === e.key.toLowerCase());
+        if (i >= 0 && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); setOpen(i); }
+      }
+    };
+    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
+  }, [menu]);
   return (
-    <div className={'node leaf' + (active ? ' active' : '') + (node.view ? '' : ' planned')}
-      onClick={() => onPick(node.view || ('planned:' + node.label), node.label)}>
-      <span className="caret">·</span>{node.label}
+    <div className="menubar" ref={ref}>
+      <div className="logo">FMT <b>Lite</b></div>
+      {menu.map((m, i) => (
+        <div key={m.label} className={'mtop' + (open === i ? ' open' : '')}
+          onMouseDown={() => setOpen(open === i ? -1 : i)} onMouseEnter={() => { if (open >= 0) setOpen(i); }}>
+          <span><u className="ak">{m.label[0]}</u>{m.label.slice(1)}</span>
+          {open === i && <DropList items={m.children || []} onPick={(v, l) => { setOpen(-1); onPick(v, l); }} />}
+        </div>
+      ))}
+      <div className="spacer" />
+      <div className="tool">{right}</div>
+    </div>
+  );
+}
+function DropList({ items, onPick }: { items: MenuNode[]; onPick: (v: string, l: string) => void }) {
+  const [hover, setHover] = useState(-1);
+  return (
+    <div className="dd" onMouseDown={e => e.stopPropagation()}>
+      {items.map((it, i) => (
+        <div key={it.label + i} className={'mi' + (hover === i && it.children ? ' open' : '')}
+          onMouseEnter={() => setHover(i)}
+          onClick={() => { if (!it.children) onPick(it.view || 'planned:' + it.label, it.label); }}>
+          <span>{it.label}</span>
+          {it.children ? <span className="arw">▶</span> : it.sc ? <span className="sc">{it.sc}</span> : null}
+          {it.children && hover === i && <DropList items={it.children} onPick={onPick} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ---------------- toolbars ---------------- */
+function ToolRow({ cls, items, onPick, onExit }: { cls: string; items: ToolBtn[]; onPick: (v: string, l: string) => void; onExit?: () => void }) {
+  const [open, setOpen] = useState(-1);
+  const ref = useRef<HTMLDivElement>(null);
+  const shut = useCallback(() => setOpen(-1), []);
+  useOutside(ref, shut);
+  return (
+    <div className={cls} ref={ref}>
+      {items.map((b, i) => (
+        <div key={b.label} style={{ position: 'relative' }}>
+          <button className={'tb' + (b.exit ? ' exit' : '')}
+            onClick={() => b.exit ? onExit?.() : b.items ? setOpen(open === i ? -1 : i) : onPick(b.view!, b.label)}>
+            {b.label}{b.items && <span className="caret">▼</span>}
+          </button>
+          {open === i && b.items && <DropList items={b.items} onPick={(v, l) => { setOpen(-1); onPick(v, l); }} />}
+        </div>
+      ))}
     </div>
   );
 }

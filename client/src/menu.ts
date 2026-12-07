@@ -1,12 +1,12 @@
 // Full menu tree mirroring the original FMT MENU_DSGN. Every leaf now points at a
 // working screen (`view`). Report variants that share data with another report
 // (e.g. the several bill / clearing layouts) route to that report.
-export interface MenuNode { label: string; view?: string; children?: MenuNode[]; }
+export interface MenuNode { label: string; view?: string; sc?: string; children?: MenuNode[]; }
 
 export const MENU: MenuNode[] = [
   { label: 'MASTER', children: [
     { label: 'Exchange Master', view: 'm:EXCN_MAST' },
-    { label: 'Commodity Master', view: 'm:CMDT_MAST' },
+    { label: 'Symbol Master', view: 'm:CMDT_MAST' },
     { label: 'Contract Master', view: 'm:CONT_MAST' },
     { label: 'Equity Scrip Master', view: 'm:EQSC_MAST' },
     { label: 'Account', children: [
@@ -30,7 +30,7 @@ export const MENU: MenuNode[] = [
   ]},
   { label: 'TRANSACTION', children: [
     { label: 'Rate Register', view: 'rates' },
-    { label: 'Futur Transaction', children: [
+    { label: 'Future Transaction', children: [
       { label: 'Client Transaction', view: 'trades' },
       { label: 'Exchange Transaction', view: 'trades' },
       { label: 'Cut Transaction', view: 'posaction:C' },
@@ -142,16 +142,8 @@ export const MENU: MenuNode[] = [
       ]},
     ]},
   ]},
-  { label: 'IMPORT DATA', children: [
-    { label: 'Import Data From MCX Files', view: 'import:MCX' },
-    { label: 'Import Data From NCDEX Files', view: 'import:NCDEX' },
-    { label: 'Import Data From NMCEX Files', view: 'import:NMCEX' },
-    { label: 'Import Data From NSE Derivatives Files', view: 'import:NSEFO' },
-    { label: 'Import Data From NSE Equities Files', view: 'import:NSEEQ' },
-    { label: 'Import Data From BSE Files', view: 'import:BSEEQ' },
-  ]},
   { label: 'UTILITY', children: [
-    { label: 'Settlements', children: [
+    { label: 'Future Settlements', children: [
       { label: 'Close Settlement', view: 'settle' },
       { label: 'Roll Back Settlement', view: 'settle' },
       { label: 'Back Dated Settlement', view: 'settle' },
@@ -190,6 +182,59 @@ export const MENU: MenuNode[] = [
       { label: 'Change Password', view: 'changepw' },
       { label: 'User Right Maintenance', view: 'm:USER_MAST' },
     ]},
-    { label: 'Calculator', view: 'calc' },
+    { label: 'Calculator', view: 'calc', sc: 'F12' },
+  ]},
+  { label: 'IMPORT DATA', children: [
+    { label: 'Import Data From MCX Files', view: 'import:MCX' },
+    { label: 'Import Data From NCDEX Files', view: 'import:NCDEX' },
+    { label: 'Import Data From NMCEX Files', view: 'import:NMCEX' },
+    { label: 'Import Data From NSE Derivatives Files', view: 'import:NSEFO' },
+    { label: 'Import Data From NSE Equities Files', view: 'import:NSEEQ' },
+    { label: 'Import Data From BSE Files', view: 'import:BSEEQ' },
+  ]},
+];
+
+// FMT Pro's two toolbars (row 1 = data entry, row 2 = report shortcuts).
+export interface ToolBtn { label: string; view?: string; items?: MenuNode[]; exit?: boolean }
+export const TOOLBAR1: ToolBtn[] = [
+  { label: 'ClientMaster', view: 'm:MEMB_MAST' },
+  { label: 'FutureTran', items: [
+    { label: 'Client Transaction', view: 'trades' },
+    { label: 'Exchange Transaction', view: 'trades' },
+    { label: 'Cut Transaction', view: 'posaction:C' },
+    { label: 'Delivery Transaction', view: 'posaction:D' },
+    { label: 'Opening Transaction', view: 'opening' },
+  ]},
+  { label: 'OptionTran', items: [
+    { label: 'Stock Option Transaction', view: 'options:SOPT' },
+    { label: 'Commodity Option Entry', view: 'options:COPT' },
+  ]},
+  { label: 'EquityTran', items: [
+    { label: 'Equity Client Transaction', view: 'trades' },
+    { label: 'Equity Demat Transaction', view: 'demat' },
+  ]},
+  { label: 'Account', view: 'voucher:0300' },
+  { label: 'Settlement', items: [
+    { label: 'Close Settlement', view: 'settle' },
+    { label: 'Roll Back Settlement', view: 'settle' },
+    { label: 'Option (Limit) Posting', view: 'optsettle' },
+  ]},
+  { label: 'Backup', view: 'backup' },
+  { label: 'Exit', exit: true },
+];
+export const TOOLBAR2: ToolBtn[] = [
+  { label: 'SodaBook', view: 'rpt:dtrlst' },
+  { label: 'NOP', view: 'rpt:nop' },
+  { label: 'ClgSum', view: 'rpt:clgrpt' },
+  { label: 'CurPos', view: 'rpt:curpos' },
+  { label: 'Bill', view: 'rpt:bill' },
+  { label: 'BillSum', view: 'rpt:bill' },
+  { label: 'RojMel', view: 'rptdb:0325' },
+  { label: 'Tr.Bal', view: 'rpt:trial' },
+  { label: 'Ledger', view: 'rpt:ledger' },
+  { label: 'EqtReport', items: [
+    { label: 'Transaction List', view: 'rpt:eqlist' },
+    { label: 'Current Position', view: 'rpt:eqcur' },
+    { label: 'Demat Holdings', view: 'rpt:demat' },
   ]},
 ];
