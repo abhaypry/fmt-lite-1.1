@@ -1,10 +1,23 @@
 export interface Ctx { co: string; yr: string; user: string; }
 
+// API base: '' in local dev (Vite proxies /api), the Supabase functions URL on GitHub Pages.
+export const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
+export const apiUrl = (u: string) => API_BASE + u;
+export const token = (): string => { try { return JSON.parse(sessionStorage.getItem('fmt_user') || 'null')?.token || ''; } catch { return ''; } };
+
 async function req(method: string, url: string, body?: any) {
-  const opt: RequestInit = { method, headers: {} };
-  if (body !== undefined) { (opt.headers as any)['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
-  const r = await fetch(url, opt);
-  const j = await r.json().catch(() => ({ ok: false, error: 'Bad response' }));
+  const headers: Record<string, string> = {};
+  const t = token();
+  if (t) headers['X-FMT-Token'] = t;
+  const opt: RequestInit = { method, headers };
+  if (body !== undefined) { headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  let r: Response;
+  try { r = await fetch(apiUrl(url), opt); }
+  catch { throw new Error('Cannot reach the FMT server — check your internet connection'); }
+  const j = await r.json().catch(() => ({ ok: false, error: `Server error (${r.status})` }));
+  if (r.status === 401 && t && url !== '/api/login') {   // session expired → back to login
+    sessionStorage.clear(); location.reload();
+  }
   if (!j.ok) throw new Error(j.error || 'Request failed');
   return j.data;
 }
@@ -16,6 +29,7 @@ export const api = {
 
   login: (user: string, pass: string) => req('POST', '/api/login', { user, pass }),
   companies: () => req('GET', '/api/companies'),
+  createCompany: (b: any) => req('POST', '/api/companies', b),
   years: (co: string) => req('GET', `/api/years?co=${co}`),
 
   master: (t: string, q: Record<string, string> = {}) =>
@@ -95,4 +109,6 @@ export const api = {
   // security + utility
   changePw: (b: any) => req('POST', '/api/changepw', b),
   util: (action: string, b: any) => req('POST', `/api/util/${action}`, b),
+  backup: () => req('GET', '/api/backup'),
+  restore: (b: any) => req('POST', '/api/restore', b),
 };

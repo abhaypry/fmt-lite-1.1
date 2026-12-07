@@ -1005,16 +1005,46 @@ export function Import({ ctx, excnCode }: { ctx: Ctx; excnCode: string }) {
 /* ---------------- Data Base Management ---------------- */
 export function Backup() {
   const { close } = useWin();
+  const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function download() {
+    setMsg(null); setBusy(true);
+    try {
+      const data = await api.backup();
+      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `fmt-backup-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.json`;
+      a.click(); URL.revokeObjectURL(a.href);
+      const rows = Object.values(data.tables as Record<string, any[]>).reduce((n, t) => n + t.length, 0);
+      setMsg({ t: `Backup downloaded — ${rows} row(s).` });
+    } catch (e: any) { setMsg({ t: e.message, bad: true }); }
+    setBusy(false);
+  }
+  async function restore(f?: File) {
+    if (!f) return;
+    setMsg(null);
+    try {
+      const data = JSON.parse(await f.text());
+      if (!data?.tables) throw new Error('Not an FMT Lite backup file');
+      if (!confirm(`Restore "${f.name}"?\n\nThis REPLACES all data on the server (every company and year) with the backup.`)) return;
+      setBusy(true);
+      await api.restore(data);
+      setMsg({ t: 'Restore complete. Log in again to reload.' });
+    } catch (e: any) { setMsg({ t: e.message, bad: true }); }
+    setBusy(false);
+  }
   return (
-    <Win title="Data Base Management" size="narrow" sub="The whole company lives in one data file — backup / restore = copy that file (like the original .mdb).">
+    <Win title="Data Base Management" size="narrow" sub="All companies live in the Supabase Postgres database — backup / restore = one JSON file.">
       <Panel cap="Backup Data Base">
-        <p className="muted" style={{ marginTop: 0 }}>Download a point-in-time copy of the database file.</p>
-        <a href="/api/backup"><button className="primary">⬇ Download Backup (.db)</button></a>
+        <p className="muted" style={{ marginTop: 0 }}>Download a point-in-time copy of every table as a JSON file.</p>
+        <button className="primary" disabled={busy} onClick={download}>⬇ Download Backup (.json)</button>
       </Panel>
       <Panel cap="Restore Data Base">
-        <p className="muted" style={{ margin: 0 }}>Stop the server, replace <code>server/data/fmt.db</code> with your backup file, then restart.</p>
+        <p className="muted" style={{ marginTop: 0 }}>Replace all server data with a backup file made above.</p>
+        <input type="file" accept=".json,application/json" disabled={busy} onChange={e => { restore(e.target.files?.[0]); e.target.value = ''; }} />
       </Panel>
-      <BtnBar btns={[{ t: 'E&xit', on: close }]} />
+      <BtnBar note={msg && <span className={msg.bad ? 'err' : 'ok'}>{busy ? 'Working…' : msg.t}</span>} btns={[{ t: 'E&xit', on: close }]} />
     </Win>
   );
 }

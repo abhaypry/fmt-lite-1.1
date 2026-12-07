@@ -1,18 +1,27 @@
 {
   "name": "fmt-lite-1.1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "FMT Lite 1.1 - web edition of the FMT commodity/F&O/equity broker back-office",
+  "description": "FMT Lite 1.1 - web edition of the FMT commodity/F&O/equity broker back-office (Supabase + GitHub Pages)",
   "scripts": {
-    "setup": "cd server && npm install && cd ../client && npm install",
+    "setup": "npm install && cd client && npm install",
     "build": "cd client && npm install && npm run build",
-    "server": "cd server && node --no-warnings index.js",
+    "db": "node dev/local-db.mjs",
+    "api": "node dev/local-api.mjs",
     "client": "cd client && npm run dev",
-    "dev": "concurrently -n api,web -c cyan,magenta \"npm run server\" \"npm run client\"",
-    "start": "npm run build && npm run server"
+    "dev": "concurrently -k -n db,api,web -c yellow,cyan,magenta \"npm run db\" \"npm run api\" \"npm run client\"",
+    "local": "concurrently -k -n db,api -c yellow,cyan \"npm run db\" \"npm run api\"",
+    "names": "node dev/gen-names.mjs",
+    "legacy:sqlite": "cd server && node --no-warnings index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
+    "@electric-sql/pglite-socket": "^0.3.2",
     "concurrently": "^9.1.2"
   },
   "engines": { "node": ">=22.5" }

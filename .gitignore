@@ -4,3 +4,4 @@ client/dist/
 server/data/*.db
 server/data/*.db-*
 *.log
+dev/.pgdata/

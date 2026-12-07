@@ -1,49 +1,57 @@
 # FMT Lite 1.1 — Broker Back-Office (Web Edition)
 
 A web re-build of the offline **FMT Pro** commodity / F&O / equity broker back-office ERP.
-Same functions as the desktop software, delivered as a browser application with a single-file
-database. The original FMT Pro files (`FMT Pro/*.mdb`, `*.exe`) are **never modified** — this
-app is a clean re-implementation of the same domain.
+Same functions as the desktop software, delivered as a browser application: the front-end runs on
+**GitHub Pages**, the API and database run on **Supabase**. The original FMT Pro files
+(`FMT Pro/*.mdb`, `*.exe`) are **never modified** — this app is a clean re-implementation of the
+same domain.
 
 ---
 
-## 1. Quick start
+## 1. Quick start (local)
 
 ```powershell
-cd "E:\Google\FMT Lite\FMT lite 1.1\server"
-npm install
-node index.js
-```
-
-Then open **http://localhost:4100** in a browser.
-
-- **Login:** user `Administrator`, password `admin`
-- **Company:** `01 — Demo Broking Pvt. Ltd.`
-- **Financial Year:** `2024-2025`
-
-To rebuild the front-end after changing anything under `client/src`:
-
-```powershell
-cd "E:\Google\FMT Lite\FMT lite 1.1\client"
-npm install
+cd "E:\Google\FMT Lite\FMT lite 1.1"
+npm run setup
 npm run build
+npm run local
 ```
 
-The server serves the built client from `client/dist`, so one `node index.js` runs the whole app.
+Then open **http://localhost:4100**. `npm run local` starts an embedded Postgres (PGlite, data in
+`dev/.pgdata`) and the same API code that runs on Supabase. `npm run dev` adds the Vite dev server
+(http://localhost:5173) with hot reload.
+
+- **Login:** user `Administrator`, password `admin` — change it at once on a deployed site
+  (Utility → Change Password).
+- A fresh database has no company: create one on the company screen (tick *demo data* to get
+  sample masters).
 
 ---
 
 ## 2. Technology
 
-| Layer | Choice | Why |
-|-------|--------|-----|
-| Server | Node.js + Express | zero native deps |
-| Database | `node:sqlite` (built-in) → `server/data/fmt.db` | one file = one company book, like the old `.mdb` |
-| Front-end | React + Vite + TypeScript | fast SPA, static build |
-| Auth | `USER_MAST` table, session in browser `sessionStorage` | mirrors the desktop login |
+| Layer | Choice |
+|-------|--------|
+| Front-end | React + Vite + TypeScript, static build deployed to GitHub Pages |
+| API | Express app in one Supabase Edge Function (`supabase/functions/api`) |
+| Database | Supabase Postgres; schema in `supabase/migrations` (row-level security on, no public access) |
+| Auth | `USER_MAST` table; login returns a signed 12-hour token sent as `X-FMT-Token` |
 
-**Backup = copy the file.** `server/data/fmt.db` holds everything. The Backup screen streams a
-timestamped copy; restore = stop server, replace the file, restart.
+**Backup** downloads a JSON file of every table; **Restore** loads such a file back (replaces all data).
+
+### Deploying (GitHub Actions)
+
+1. Create a Supabase project; note its *project ref* and database password.
+2. Create a Supabase access token (Account → Access Tokens).
+3. In the GitHub repo settings add secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` and the
+   variable `SUPABASE_PROJECT_REF`; set Pages → Source to *GitHub Actions*.
+4. Run the **Deploy Supabase** workflow, then **Deploy frontend to GitHub Pages**. Later pushes to
+   `main` redeploy whatever changed.
+
+Optional function secrets (`supabase secrets set`): `FMT_SECRET` (token signing key) and
+`FMT_ALLOWED_ORIGINS` (e.g. `https://<user>.github.io`).
+
+The old SQLite server in `server/` and `render.yaml` are legacy and no longer used.
 
 ### How the original data was understood
 FMT Pro stores data in password-protected MS-Access (Jet 3.x) `.mdb` files. The Jet password was

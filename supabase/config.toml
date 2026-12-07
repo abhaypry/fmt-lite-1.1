@@ -1,0 +1,6 @@
+# Supabase CLI project config (only what FMT Lite needs).
+project_id = "fmt-lite"
+
+[functions.api]
+# The app has its own login + signed session token, so the Supabase JWT gate is off.
+verify_jwt = false
