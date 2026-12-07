@@ -31,4 +31,4 @@ jobs:
       - name: Apply database migrations
         run: supabase db push --remote --yes
       - name: Deploy API edge function
-        run: supabase functions deploy api --no-verify-jwt --project-ref "$PROJECT_REF"
+        run: supabase functions deploy api --no-verify-jwt --remote --yes
