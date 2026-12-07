@@ -1,0 +1,98 @@
+export interface Ctx { co: string; yr: string; user: string; }
+
+async function req(method: string, url: string, body?: any) {
+  const opt: RequestInit = { method, headers: {} };
+  if (body !== undefined) { (opt.headers as any)['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(url, opt);
+  const j = await r.json().catch(() => ({ ok: false, error: 'Bad response' }));
+  if (!j.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}
+
+export const api = {
+  get: (u: string) => req('GET', u),
+  post: (u: string, b: any) => req('POST', u, b),
+  del: (u: string) => req('DELETE', u),
+
+  login: (user: string, pass: string) => req('POST', '/api/login', { user, pass }),
+  companies: () => req('GET', '/api/companies'),
+  years: (co: string) => req('GET', `/api/years?co=${co}`),
+
+  master: (t: string, q: Record<string, string> = {}) =>
+    req('GET', `/api/master/${t}?` + new URLSearchParams(q)),
+  saveMaster: (t: string, row: any) => req('POST', `/api/master/${t}`, row),
+  delMaster: (t: string, keys: Record<string, string>) =>
+    req('DELETE', `/api/master/${t}?` + new URLSearchParams(keys)),
+
+  rates: (q: Record<string, string>) => req('GET', '/api/rates?' + new URLSearchParams(q)),
+  saveRate: (r: any) => req('POST', '/api/rates', r),
+  delRate: (id: number) => req('DELETE', `/api/rates/${id}`),
+
+  positions: (q: Record<string, string>) => req('GET', '/api/positions?' + new URLSearchParams(q)),
+  closePosition: (b: any) => req('POST', '/api/positions/close', b),
+
+  trades: (q: Record<string, string>) => req('GET', '/api/trades?' + new URLSearchParams(q)),
+  saveTrade: (t: any) => req('POST', '/api/trades', t),
+  delTrade: (id: number) => req('DELETE', `/api/trades/${id}`),
+
+  options: (q: Record<string, string>) => req('GET', '/api/options?' + new URLSearchParams(q)),
+  saveOption: (o: any) => req('POST', '/api/options', o),
+  delOption: (id: number) => req('DELETE', `/api/options/${id}`),
+  optList: (q: Record<string, string>) => req('GET', '/api/report/optlist?' + new URLSearchParams(q)),
+  optDiary: (q: Record<string, string>) => req('GET', '/api/report/optdiary?' + new URLSearchParams(q)),
+
+  demat: (q: Record<string, string>) => req('GET', '/api/demat?' + new URLSearchParams(q)),
+  saveDemat: (d: any) => req('POST', '/api/demat', d),
+  delDemat: (id: number) => req('DELETE', `/api/demat/${id}`),
+  dematHold: (q: Record<string, string>) => req('GET', '/api/report/demat?' + new URLSearchParams(q)),
+
+  margins: (q: Record<string, string>) => req('GET', '/api/margins?' + new URLSearchParams(q)),
+  saveMargin: (m: any) => req('POST', '/api/margins', m),
+  delMargin: (id: number) => req('DELETE', `/api/margins/${id}`),
+  marginBal: (q: Record<string, string>) => req('GET', '/api/report/margin?' + new URLSearchParams(q)),
+  marginInt: (q: Record<string, string>) => req('GET', '/api/report/margint?' + new URLSearchParams(q)),
+  postMarginInt: (b: any) => req('POST', '/api/margins/postinterest', b),
+
+  settle: (b: any) => req('POST', '/api/settlement/run', b),
+  rollback: (b: any) => req('POST', '/api/settlement/rollback', b),
+
+  nop: (q: Record<string, string>) => req('GET', '/api/report/nop?' + new URLSearchParams(q)),
+  bill: (q: Record<string, string>) => req('GET', '/api/report/bill?' + new URLSearchParams(q)),
+  ledger: (q: Record<string, string>) => req('GET', '/api/report/ledger?' + new URLSearchParams(q)),
+  trial: (q: Record<string, string>) => req('GET', '/api/report/trial?' + new URLSearchParams(q)),
+  pl: (q: Record<string, string>) => req('GET', '/api/report/pl?' + new URLSearchParams(q)),
+  bs: (q: Record<string, string>) => req('GET', '/api/report/bs?' + new URLSearchParams(q)),
+
+  voucher: (b: any) => req('POST', '/api/voucher', b),
+  vouchers: (q: Record<string, string>) => req('GET', '/api/vouchers?' + new URLSearchParams(q)),
+
+  importBhav: (b: any) => req('POST', '/api/import/bhavcopy', b),
+  stats: (q: Record<string, string>) => req('GET', '/api/stats?' + new URLSearchParams(q)),
+
+  // bank data
+  bankData: (q: Record<string, string>) => req('GET', '/api/bankdata?' + new URLSearchParams(q)),
+  saveBank: (b: any) => req('POST', '/api/bankdata', b),
+  delBank: (id: number) => req('DELETE', `/api/bankdata/${id}`),
+
+  // option (limit) posting
+  settleOptions: (b: any) => req('POST', '/api/options/settle', b),
+  rollbackOptions: (b: any) => req('POST', '/api/options/rollback', b),
+
+  // full-build reports
+  dtrlst: (q: Record<string, string>) => req('GET', '/api/report/dtrlst?' + new URLSearchParams(q)),
+  netclg: (q: Record<string, string>) => req('GET', '/api/report/netclg?' + new URLSearchParams(q)),
+  curpos: (q: Record<string, string>) => req('GET', '/api/report/curpos?' + new URLSearchParams(q)),
+  clgrpt: (q: Record<string, string>) => req('GET', '/api/report/clgrpt?' + new URLSearchParams(q)),
+  turnover: (q: Record<string, string>) => req('GET', '/api/report/turnover?' + new URLSearchParams(q)),
+  bkrrpt: (q: Record<string, string>) => req('GET', '/api/report/bkrrpt?' + new URLSearchParams(q)),
+  eqlist: (q: Record<string, string>) => req('GET', '/api/report/eqlist?' + new URLSearchParams(q)),
+  eqcur: (q: Record<string, string>) => req('GET', '/api/report/eqcur?' + new URLSearchParams(q)),
+  mastbrok: (q: Record<string, string>) => req('GET', '/api/report/mastbrok?' + new URLSearchParams(q)),
+  trialdiff: (q: Record<string, string>) => req('GET', '/api/report/trialdiff?' + new URLSearchParams(q)),
+  missing: (q: Record<string, string>) => req('GET', '/api/report/missing?' + new URLSearchParams(q)),
+  dbook: (q: Record<string, string>) => req('GET', '/api/report/dbook?' + new URLSearchParams(q)),
+
+  // security + utility
+  changePw: (b: any) => req('POST', '/api/changepw', b),
+  util: (action: string, b: any) => req('POST', `/api/util/${action}`, b),
+};

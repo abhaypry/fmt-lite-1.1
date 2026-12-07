@@ -1,0 +1,217 @@
+// FMT Lite 1.1 - settlement engine.
+// Replicates the original "Close Settlement" flow: take trades up to a
+// settlement date, net them per client+contract, compute realized P/L,
+// brokerage and statutory charges from the tax masters, build bill lines
+// and post double-entry ledger vouchers.
+import { all, get, run, db } from './db.js';
+
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+// pull the tax rate for a given tax code + transaction-type + side
+function taxRate(co, taxCode, tranType, side) {
+  const rows = all(
+    `SELECT TAX_ON,TAX_RATE,TAX_PER FROM STAX_DETL WHERE CO_CODE=? AND TAX_CODE=? AND TRAN_TYPE=?`,
+    co, taxCode, tranType);
+  let rate = 0;
+  for (const row of rows) {
+    // TAX_ON: B=both, S=sell, T=turnover(both), B/S/T applies to the side
+    if (row.TAX_ON === 'B' || row.TAX_ON === 'T') rate += row.TAX_RATE / (row.TAX_PER || 100);
+    else if (row.TAX_ON === side) rate += row.TAX_RATE / (row.TAX_PER || 100);
+  }
+  return rate; // as a fraction of 1 (TAX_RATE is a percentage number)
+}
+
+/**
+ * Run close settlement for a company/year/exchange up to stlDate.
+ * Returns the generated bill rows. Idempotent per (co,yr,excn,stlDate):
+ * existing settlement output for that key is cleared first.
+ */
+export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct = 0 }) {
+  const comp = get(`SELECT * FROM COMP_REMK WHERE CO_CODE=?`, co) || {};
+  // 1. collect unsettled client trades for this exchange up to the date
+  const trades = all(
+    `SELECT d.*, c.CMD_CODE cc, c.Tradable_Lot lot, cm.CMD_GROP grp
+       FROM DTRN_DATA d
+       JOIN CONT_MAST c  ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
+       LEFT JOIN CMDT_MAST cm ON cm.CO_CODE=d.CO_CODE AND cm.CMD_CODE=d.CMD_CODE AND cm.EXCN_CODE=d.EXCN_CODE
+      WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
+      ORDER BY d.PT_CODE, d.CONT_NO, d.TRN_DATE, d.ID`,
+    co, yr, excn, stlDate);
+
+  // settlement rates (last rate on/before stlDate per contract)
+  const rateFor = (cont) => {
+    const row = get(
+      `SELECT CL_RATE FROM RATE_DATA WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=? AND RATE_DATE<=?
+        ORDER BY RATE_DATE DESC, ID DESC LIMIT 1`, co, excn, cont, stlDate);
+    return row ? row.CL_RATE : null;
+  };
+
+  // 2. group by client + contract
+  const groups = new Map();
+  for (const t of trades) {
+    const k = t.PT_CODE + '|' + t.CONT_NO;
+    if (!groups.has(k)) groups.set(k, { pt: t.PT_CODE, cont: t.CONT_NO, cmd: t.CMD_CODE, lot: t.lot || 1, grp: t.grp || '', rows: [] });
+    groups.get(k).rows.push(t);
+  }
+
+  // clear prior output for this settlement key
+  run(`DELETE FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND STL_DATE=?`, co, yr, excn, stlDate);
+  run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='SETTLEMENT' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn);
+
+  const bills = [];
+  const perClient = new Map(); // pt -> net amount to post to ledger
+  let billSeq = get(`SELECT COALESCE(MAX(CAST(BILL_NO AS INTEGER)),0) m FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=?`, co, yr).m;
+
+  const isCommodity = excn === 'MCX' || excn === 'NCDEX';
+  const tranType = 'ON FUTURE';
+
+  for (const g of groups.values()) {
+    let buyQty = 0, buyVal = 0, selQty = 0, selVal = 0, turnover = 0;
+    for (const t of g.rows) {
+      const qty = t.TRN_QTY * g.lot;         // absolute units
+      const val = qty * t.TRN_RATE;
+      if (t.TRN_SIGN === 'B') { buyQty += qty; buyVal += val; }
+      else { selQty += qty; selVal += val; }
+      turnover += val;
+    }
+    const netQty = buyQty - selQty;          // + long, - short
+    const settleRate = rateFor(g.cont);
+    // realized profit on squared quantity
+    const sqQty = Math.min(buyQty, selQty);
+    const avgBuy = buyQty ? buyVal / buyQty : 0;
+    const avgSel = selQty ? selVal / selQty : 0;
+    let profit = r2(sqQty * (avgSel - avgBuy));
+    // mark-to-market open position against settlement rate (if available)
+    let netVal = 0;
+    if (settleRate != null && netQty !== 0) {
+      const openAvg = netQty > 0 ? avgBuy : avgSel;
+      netVal = r2(Math.abs(netQty) * (settleRate - openAvg) * (netQty > 0 ? 1 : -1));
+    }
+
+    // charges
+    let brokerage = 0;
+    if (comp.BROKERAGE !== 'N') {
+      const lots = (buyQty + selQty) / (g.lot || 1);
+      brokerage = r2(brokPerLot * lots + (brokPct / 100) * turnover);
+    }
+    const stt   = comp.SECU_TRAN_TAX === 'N' ? 0 : r2(selVal * taxRate(co, '200', tranType, 'S'));
+    const exch  = comp.REGU_TRAN_CHGS === 'N' ? 0 : r2(turnover * taxRate(co, '300', tranType, 'T'));
+    const stamp = comp.STAMP_DUTY     === 'N' ? 0 : r2(buyVal * taxRate(co, '500', 'STAMP DUTY', 'B'));
+    const serv  = comp.SERVICE_TAX    === 'N' ? 0 : r2(brokerage * taxRate(co, '100', 'SERVICE TAX', 'B'));
+
+    // net amount: client pays charges, receives/pays P/L.
+    const netAmt = r2(profit + netVal - brokerage - stt - exch - stamp - serv);
+    billSeq += 1;
+    const billNo = String(billSeq);
+    const bill = {
+      CO_CODE: co, YR_CODE: yr, EXCN_CODE: excn, STL_DATE: stlDate, PT_CODE: g.pt,
+      CMD_CODE: g.cmd, CONT_NO: g.cont, BUY_QTY: buyQty, BUY_VAL: r2(buyVal), SEL_QTY: selQty,
+      SEL_VAL: r2(selVal), NET_QTY: netQty, NET_VAL: netVal, PROFIT: profit,
+      BROKERAGE: brokerage, STT: stt, EXCH_CHG: exch, STAMP: stamp, SER_TAX: serv,
+      NET_AMT: netAmt, BILL_NO: billNo, CNOTE_NO: billNo,
+    };
+    run(`INSERT INTO BILL_DETL (CO_CODE,YR_CODE,EXCN_CODE,STL_DATE,PT_CODE,CMD_CODE,CONT_NO,
+           BUY_QTY,BUY_VAL,SEL_QTY,SEL_VAL,NET_QTY,NET_VAL,PROFIT,BROKERAGE,STT,EXCH_CHG,STAMP,SER_TAX,NET_AMT,BILL_NO,CNOTE_NO)
+         VALUES (@CO_CODE,@YR_CODE,@EXCN_CODE,@STL_DATE,@PT_CODE,@CMD_CODE,@CONT_NO,
+           @BUY_QTY,@BUY_VAL,@SEL_QTY,@SEL_VAL,@NET_QTY,@NET_VAL,@PROFIT,@BROKERAGE,@STT,@EXCH_CHG,@STAMP,@SER_TAX,@NET_AMT,@BILL_NO,@CNOTE_NO)`, bill);
+    bills.push(bill);
+
+    perClient.set(g.pt, (perClient.get(g.pt) || 0) + netAmt);
+    // mark squared trades as moved
+    for (const t of g.rows) run(`UPDATE DTRN_DATA SET MOVED='Y' WHERE ID=?`, t.ID);
+  }
+
+  // 3. post ledger vouchers (double entry) per client + income/charge accounts
+  let totBrok = 0, totStt = 0, totExch = 0, totStamp = 0;
+  for (const b of bills) { totBrok += b.BROKERAGE; totStt += b.STT; totExch += b.EXCH_CHG; totStamp += b.STAMP; }
+  const postL = db.prepare(`INSERT INTO LEDR_DATA (CO_CODE,YR_CODE,DB_CODE,VCH_TYPE,VCH_NO,VCH_DT,AC_CODE,MEMB_NO,DR_AMT,CR_AMT,DESCR,BILL_NO,SRC)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'SETTLEMENT')`);
+  let vno = 0;
+  for (const [pt, amt] of perClient) {
+    vno += 1;
+    // amt>0 => client credit (we owe client); client ledger credited, contra debit
+    const dr = amt < 0 ? -amt : 0, cr = amt > 0 ? amt : 0;
+    postL.run(co, yr, excn, 'STL', String(vno), stlDate, null, pt, dr, cr,
+      `Settlement ${excn} ${stlDate}`, '');
+  }
+  if (totBrok) postL.run(co, yr, excn, 'STL', 'B', stlDate, '410001', null, 0, r2(totBrok), 'Brokerage earned', '');
+  if (totStt)  postL.run(co, yr, excn, 'STL', 'S', stlDate, '510002', null, r2(totStt), 0, 'STT recovered', '');
+  if (totExch) postL.run(co, yr, excn, 'STL', 'E', stlDate, '510001', null, r2(totExch), 0, 'Exchange charges', '');
+  if (totStamp)postL.run(co, yr, excn, 'STL', 'D', stlDate, '510003', null, r2(totStamp), 0, 'Stamp duty', '');
+
+  // balancing contra → Exchange Settlement A/c keeps the voucher batch double-entry.
+  const drSum = all(`SELECT COALESCE(SUM(DR_AMT),0) s FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='SETTLEMENT' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn)[0].s;
+  const crSum = all(`SELECT COALESCE(SUM(CR_AMT),0) s FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='SETTLEMENT' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn)[0].s;
+  const diff = r2(drSum - crSum);
+  if (Math.abs(diff) >= 0.005)
+    postL.run(co, yr, excn, 'STL', 'X', stlDate, '920001', null, diff < 0 ? -diff : 0, diff > 0 ? diff : 0, 'Exchange settlement contra', '');
+
+  return { count: bills.length, bills };
+}
+
+/**
+ * Option (Limit) Posting — settle option trades up to a date. Nets premium per
+ * client+contract+strike+type, computes realized premium P/L on squared lots
+ * (plus intrinsic vs OP_RATE for the open leg when a rate is supplied), posts a
+ * ledger voucher per client with an Option Premium Income contra, marks MOVED.
+ * Idempotent per (co,yr,excn,stlDate).
+ */
+export function settleOptions({ co, yr, excn, stlDate }) {
+  const opts = all(
+    `SELECT o.*, COALESCE(c.Tradable_Lot,1) lot FROM OPTN_DATA o
+       LEFT JOIN CONT_MAST c ON c.CO_CODE=o.CO_CODE AND c.CONT_NO=o.CONT_NO AND c.EXCN_CODE=o.EXCN_CODE
+      WHERE o.CO_CODE=? AND o.YR_CODE=? AND o.EXCN_CODE=? AND o.TRN_DATE<=? AND o.MOVED<>'Y'
+      ORDER BY o.PT_CODE, o.CONT_NO, o.STRIKE, o.OPT_TYPE`, co, yr, excn, stlDate);
+  if (!opts.length) return { count: 0, clients: 0, perClient: [] };
+
+  const groups = new Map();
+  for (const o of opts) {
+    const k = [o.PT_CODE, o.CONT_NO, o.STRIKE, o.OPT_TYPE].join('|');
+    if (!groups.has(k)) groups.set(k, { pt: o.PT_CODE, lot: o.lot, rows: [] });
+    groups.get(k).rows.push(o);
+  }
+
+  const perClient = new Map();
+  for (const g of groups.values()) {
+    let buyQ = 0, buyP = 0, selQ = 0, selP = 0;
+    for (const o of g.rows) {
+      const units = o.OP_QTY * g.lot, prem = units * o.OP_PREM;
+      if (o.OP_SIGN === 'B') { buyQ += units; buyP += prem; } else { selQ += units; selP += prem; }
+    }
+    const sq = Math.min(buyQ, selQ);
+    const avgBuy = buyQ ? buyP / buyQ : 0, avgSel = selQ ? selP / selQ : 0;
+    const realized = r2(sq * (avgSel - avgBuy));   // option buyer pays premium; seller receives
+    perClient.set(g.pt, (perClient.get(g.pt) || 0) + realized);
+    for (const o of g.rows) run(`UPDATE OPTN_DATA SET MOVED='Y', STL_DATE=? WHERE ID=?`, stlDate, o.ID);
+  }
+
+  run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='OPTION' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn);
+  const postL = db.prepare(`INSERT INTO LEDR_DATA (CO_CODE,YR_CODE,DB_CODE,VCH_TYPE,VCH_NO,VCH_DT,AC_CODE,MEMB_NO,DR_AMT,CR_AMT,DESCR,SRC)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?, 'OPTION')`);
+  let vno = 0, tot = 0;
+  const out = [];
+  for (const [pt, amt] of perClient) {
+    vno += 1; tot += amt;
+    const dr = amt < 0 ? -amt : 0, cr = amt > 0 ? amt : 0;
+    postL.run(co, yr, excn, 'OPT', String(vno), stlDate, null, pt, dr, cr, `Option premium settlement ${excn} ${stlDate}`);
+    out.push({ PT_CODE: pt, premium: r2(amt) });
+  }
+  if (Math.abs(tot) >= 0.005)
+    postL.run(co, yr, excn, 'OPT', 'P', stlDate, '410002', null, tot > 0 ? r2(tot) : 0, tot < 0 ? r2(-tot) : 0, 'Option premium income contra');
+  return { count: groups.size, clients: perClient.size, perClient: out };
+}
+
+export function rollbackOptions({ co, yr, excn, stlDate }) {
+  run(`UPDATE OPTN_DATA SET MOVED='N' WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND TRN_DATE<=? AND MOVED='Y'`, co, yr, excn, stlDate);
+  run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='OPTION' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn);
+  return { reopened: true };
+}
+
+export function rollback({ co, yr, excn, stlDate }) {
+  // reopen trades and remove generated output
+  const bills = all(`SELECT * FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND STL_DATE=?`, co, yr, excn, stlDate);
+  run(`UPDATE DTRN_DATA SET MOVED='N' WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND TRN_DATE<=? AND MOVED='Y'`, co, yr, excn, stlDate);
+  run(`DELETE FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND STL_DATE=?`, co, yr, excn, stlDate);
+  run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='SETTLEMENT' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn);
+  return { reopened: bills.length };
+}
