@@ -7,7 +7,7 @@
 // Then Save / Cancel / Delete / eXit. Enter moves to the next field.
 import { useEffect, useRef, useState } from 'react';
 import { api, Ctx } from '../api';
-import { CmdBar, Lookup, Panel, Win, fyDate } from './fmt';
+import { CmdBar, Lookup, Panel, Win, inYear } from './fmt';
 
 export const COM_OPTS: [string, string][] = [
   ['T', 'T - On Sell and Buy Both'], ['S', 'S - On Sells Only'], ['B', 'B - On Buy Only'],
@@ -31,7 +31,7 @@ export function ClientMaster({ ctx }: { ctx: Ctx }) {
   const [excns, setExcns] = useState<any[]>([]);
   const [insts, setInsts] = useState<any[]>([]);
   const [cmdts, setCmdts] = useState<any[]>([]);
-  const [yrStart, setYrStart] = useState(fyDate(ctx));
+  const [yrStart, setYrStart] = useState(inYear(ctx));
 
   const [rec, setRec] = useState<any>({});
   const [isNew, setIsNew] = useState(true);

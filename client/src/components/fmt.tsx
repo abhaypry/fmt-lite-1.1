@@ -7,8 +7,10 @@ import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useSt
 export const money = (n: any) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const cls = (n: number) => (n > 0 ? 'pos' : n < 0 ? 'neg' : '');
 export const today = () => new Date().toISOString().slice(0, 10);
+/** Default date of a screen: today's date, as FMT Pro pre-fills its date fields with the system date. */
+export function fyDate(_ctx?: { yr: string }) { return today(); }
 /** Today clamped into the financial year ('2425' → 2024-04-01 .. 2025-03-31). */
-export function fyDate(ctx: { yr: string }) {
+export function inYear(ctx: { yr: string }) {
   const t = today(), y = Number(ctx?.yr?.slice(0, 2));
   if (!y && y !== 0) return t;
   const from = `20${String(y).padStart(2, '0')}-04-01`, to = `20${String(y + 1).padStart(2, '0')}-03-31`;
