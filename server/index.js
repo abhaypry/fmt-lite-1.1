@@ -3,7 +3,7 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { db, all, get, run, DB_FILE, DATA_DIR } from './db.js';
+import { db, all, get, run, DB_FILE, DATA_DIR, provisionCompany } from './db.js';
 import { runSettlement, rollback, settleOptions, rollbackOptions } from './settlement.js';
 import * as R from './reports.js';
 
@@ -27,6 +27,27 @@ app.post('/api/login', (req, res) => {
 // ---------- company / year context ----------
 app.get('/api/companies', (_req, res) => ok(res, all(`SELECT * FROM COMP_PARM ORDER BY CO_CODE`)));
 app.get('/api/years', (req, res) => ok(res, all(`SELECT * FROM YEAR_MAST WHERE CO_CODE=? ORDER BY YR_CODE`, req.query.co)));
+
+// create a new company with the standard accounting skeleton (no demo data)
+app.post('/api/companies', (req, res) => {
+  const b = req.body || {};
+  if (!b.co || !b.name) return err(res, 'Company code and name are required');
+  try { ok(res, provisionCompany(String(b.co), b, { demo: b.demo === true })); }
+  catch (e) { err(res, e.message); }
+});
+
+// add another financial year to an existing company
+app.post('/api/years', (req, res) => {
+  const b = req.body || {};
+  if (!b.co || !b.yr || !b.yrName) return err(res, 'Company, year code and year name are required');
+  if (!get(`SELECT 1 x FROM COMP_PARM WHERE CO_CODE=?`, b.co)) return err(res, 'Company does not exist');
+  if (get(`SELECT 1 x FROM YEAR_MAST WHERE CO_CODE=? AND YR_CODE=?`, b.co, b.yr)) return err(res, 'Year already exists');
+  try {
+    run(`INSERT INTO YEAR_MAST (CO_CODE,YR_CODE,YR_NAME,YR_OPDT,YR_CLDT,YR_STATUS) VALUES (?,?,?,?,?, 'O')`,
+      b.co, b.yr, b.yrName, b.opdt || null, b.cldt || null);
+    ok(res, { CO_CODE: b.co, YR_CODE: b.yr });
+  } catch (e) { err(res, e.message); }
+});
 
 // ---------- generic master CRUD -------------------------------------------
 // table -> { key: [primary key cols], label }

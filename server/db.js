@@ -231,25 +231,31 @@ CREATE TABLE IF NOT EXISTS BANK_DATA (
 `;
 db.exec(SCHEMA);
 
-// ---- seed -----------------------------------------------------------------
-function seedIfEmpty() {
-  const n = db.prepare('SELECT COUNT(*) c FROM USER_MAST').get().c;
-  if (n > 0) return;
-  const CO = '01', YR = '2425';
-
-  db.prepare(`INSERT INTO USER_MAST (US_CODE,US_NAME,PASS_WORD,US_LEVEL,US_GROUP)
-    VALUES ('0001','Administrator','admin','9','SA')`).run();
+// ---- provisioning ----------------------------------------------------------
+// Build the standard accounting skeleton for a company: groups, core accounts
+// (ZERO opening balances), tax masters, day books, exchanges and the parameter
+// masters. No transactional or client data. When demo=true, also loads sample
+// clients / commodities / contracts / scrips and a balanced opening capital.
+// opts: { name, add1, city, state, phone, email, pan, remark, yr, yrName, opdt, cldt }
+export function provisionCompany(CO, opts = {}, { demo = false } = {}) {
+  if (!CO) throw new Error('Company code is required');
+  if (db.prepare(`SELECT 1 x FROM COMP_PARM WHERE CO_CODE=?`).get(CO)) throw new Error(`Company ${CO} already exists`);
+  const YR = opts.yr || '2526';
+  const yrName = opts.yrName || '2025-2026';
+  const opdt = opts.opdt || '2025-04-01';
+  const cldt = opts.cldt || '2026-03-31';
 
   db.prepare(`INSERT INTO COMP_PARM (CO_CODE,CO_NAME,CO_ADD1,CO_CITY,CO_STATE,CO_PHONE,CO_EMAIL,PAN_NO,FIGURSIN,CO_REMARK)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(CO,'Demo Broking Pvt. Ltd.','123 Market Road','Mumbai','Maharashtra','022-12345678','info@demobroking.in','AAAAA1111A',1,'Member: MCX / NSE F&O');
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(CO, opts.name || 'New Company', opts.add1 || '', opts.city || '', opts.state || '',
+    opts.phone || '', opts.email || '', opts.pan || '', 1, opts.remark || '');
   db.prepare(`INSERT INTO COMP_REMK (CO_CODE) VALUES (?)`).run(CO);
-  db.prepare(`INSERT INTO YEAR_MAST (CO_CODE,YR_CODE,YR_NAME,YR_OPDT,YR_CLDT,YR_STATUS)
-    VALUES (?,?,?,?,?, 'O')`).run(CO,YR,'2024-2025','2024-04-01','2025-03-31');
+  db.prepare(`INSERT INTO YEAR_MAST (CO_CODE,YR_CODE,YR_NAME,YR_OPDT,YR_CLDT,YR_STATUS) VALUES (?,?,?,?,?, 'O')`)
+    .run(CO, YR, yrName, opdt, cldt);
 
   const exch = [['MCX','Multi Commodity Exchange'],['NCDEX','Natl Commodity & Deriv. Exchange'],
                 ['NSEFO','NSE Futures & Options'],['NSEEQ','NSE Equity'],['BSEEQ','BSE Equity']];
   const insExc = db.prepare(`INSERT INTO EXCN_MAST (CO_CODE,EXCN_CODE,EXCN_NAME,CITY,STATE) VALUES (?,?,?,?,?)`);
-  for (const [c,nm] of exch) insExc.run(CO,c,nm,'Mumbai','Maharashtra');
+  for (const [c,nm] of exch) insExc.run(CO,c,nm,opts.city||'',opts.state||'');
 
   const grp = [['1000','Current Assets','A'],['1100','Bank Accounts','A'],['1200','Cash in Hand','A'],
     ['2000','Clients (Sundry Debtors)','A'],['3000','Current Liabilities','L'],['3100','Capital Account','L'],
@@ -258,43 +264,16 @@ function seedIfEmpty() {
   const insGrp = db.prepare(`INSERT INTO BSGR_MAST (CO_CODE,GR_CODE,GR_NAME,GR_TYPE) VALUES (?,?,?,?)`);
   for (const g of grp) insGrp.run(CO,...g);
 
-  const acc = [['100001','Cash Account','1200','D',0],['110001','HDFC Bank C/A','1100','D',500000],
-    ['410001','Brokerage Income','4000','C',0],['420001','Interest on Margin','4100','C',0],['510001','Exchange Transaction Charges','5100','D',0],
-    ['510002','STT Paid','5100','D',0],['510003','Stamp Duty','5100','D',0],
-    ['920001','Exchange Settlement A/c','3000','C',0],   // clearing contra for settlements
-    ['310001','Capital Account','3100','C',500000]];     // balanced against opening bank
+  // core ledger accounts — ZERO opening (clean books; user enters own openings)
+  const acc = [['100001','Cash Account','1200'],['110001','Bank Account','1100'],
+    ['310001','Capital Account','3100'],
+    ['410001','Brokerage Income','4000'],['410002','Option Premium Income','4000'],['420001','Interest on Margin','4100'],
+    ['510001','Exchange Transaction Charges','5100'],['510002','STT Paid','5100'],['510003','Stamp Duty','5100'],
+    ['920001','Exchange Settlement A/c','3000']];
   const insAcc = db.prepare(`INSERT INTO ACCT_MAST (CO_CODE,AC_CODE,AC_NAME,GR_CODE) VALUES (?,?,?,?)`);
-  const insAob = db.prepare(`INSERT INTO ACCT_OPBL (CO_CODE,YR_CODE,AC_CODE,OP_BAL,OP_SIGN) VALUES (?,?,?,?,?)`);
-  for (const [c,nm,gr,sign,ob] of acc){ insAcc.run(CO,c,nm,gr); insAob.run(CO,YR,c,ob,sign); }
+  for (const [c,nm,gr] of acc) insAcc.run(CO,c,nm,gr);
 
-  const mem = [['C0001','Rajesh Traders','RAJESH','C','2000'],['C0002','Priya Investments','PRIYA','C','2000'],
-    ['C0003','Amit Commodities','AMIT','C','2000'],['S0001','Partner Sub-Broker A','SUBBRK','S','2000']];
-  const insMem = db.prepare(`INSERT INTO MEMB_MAST (CO_CODE,MEM_CODE,MEM_NAME,SORT_NAME,MEM_TYPE,AC_CODE) VALUES (?,?,?,?,?,?)`);
-  for (const m of mem) insMem.run(CO,...m);
-
-  const cmd = [['MCX','GOLD','Gold','BULLION',100,1],['MCX','SILVER','Silver','BULLION',30,1],
-    ['MCX','CRUDEOIL','Crude Oil','ENERGY',100,1],['MCX','COPPER','Copper','METAL',2500,1],
-    ['NSEFO','NIFTY','Nifty 50','INDEX',50,1],['NSEFO','BANKNIFTY','Bank Nifty','INDEX',15,1]];
-  const insCmd = db.prepare(`INSERT INTO CMDT_MAST (CO_CODE,EXCN_CODE,CMD_CODE,CMD_NAME,CMD_GROP,LOT_SIZE,RAT_UNIT) VALUES (?,?,?,?,?,?,?)`);
-  for (const [ex,cc,nm,gp,ls,ru] of cmd) insCmd.run(CO,ex,cc,nm,gp,ls,ru);
-
-  const cont = [['MCX','GOLD','GOLD25FEB','Gold Feb 2025','2025-02-05',72000,100],
-    ['MCX','SILVER','SILVER25MAR','Silver Mar 2025','2025-03-05',86000,30],
-    ['MCX','CRUDEOIL','CRUDE25JAN','Crude Oil Jan 2025','2025-01-20',6200,100],
-    ['NSEFO','NIFTY','NIFTY25JAN','Nifty Jan 2025','2025-01-30',23500,50],
-    ['NSEFO','BANKNIFTY','BNF25JAN','Bank Nifty Jan 2025','2025-01-29',51000,15]];
-  const insCont = db.prepare(`INSERT INTO CONT_MAST (CO_CODE,EXCN_CODE,CMD_TYPE,CMD_CODE,CONT_NO,CONT_NAME,Expiry_Date,Base_Price,Tradable_Lot) VALUES (?,?,'FUT',?,?,?,?,?,?)`);
-  for (const [ex,cc,no,nm,exp,bp,lot] of cont) insCont.run(CO,ex,cc,no,nm,exp,bp,lot);
-
-  // Equity scrips (cash segment)
-  const scrips = [['RELIANCE','Reliance Industries Ltd','INE002A01018'],
-    ['TCS','Tata Consultancy Services','INE467B01029'],
-    ['INFY','Infosys Ltd','INE009A01021'],
-    ['HDFCBANK','HDFC Bank Ltd','INE040A01034']];
-  const insScrip = db.prepare(`INSERT INTO EQSC_MAST (CO_CODE,SC_CODE,SC_NAME,ISIN,EXCN_CODE) VALUES (?,?,?,?, 'NSEEQ')`);
-  for (const s of scrips) insScrip.run(CO,...s);
-
-  // Tax masters (faithful to original FMT STAX_MAST / STAX_DETL)
+  // Tax masters (STT / SEBI / stamp / GST) — statutory rates
   const taxM = [
     ['100','STAX','SERVICE TAX RECEIVABLE','SERVICE TAX','S','P',18,100],
     ['200','STT','SECURITY TRAN. TAX RECEIVABLE','ON FUTURE','S','P',0.02,100],
@@ -304,7 +283,6 @@ function seedIfEmpty() {
   ];
   const insTM = db.prepare(`INSERT INTO STAX_MAST (CO_CODE,TAX_CODE,SHORT_NAME,TAX_DESC,TAX_TRNTYPE,TAX_ON,TAX_MTHD,TAX_RATE,TAX_PER) VALUES (?,?,?,?,?,?,?,?,?)`);
   for (const t of taxM) insTM.run(CO,...t);
-  // STT: sell side 0.02% futures; SEBI/exch: both sides; stamp: buy side
   const taxD = [
     ['200','ON FUTURE','S','P',0.02,100,0],['200','ON OPTION','S','P',0.05,100,0],
     ['200','ON TRADING','S','P',0.025,100,0],['200','ON DELIVERY','B','P',0.1,100,0],
@@ -315,7 +293,7 @@ function seedIfEmpty() {
   const insTD = db.prepare(`INSERT INTO STAX_DETL (CO_CODE,TAX_CODE,SR_NO,TRAN_TYPE,TAX_ON,TAX_MTHD,TAX_RATE,TAX_PER,MIN_TAX) VALUES (?,?,?,?,?,?,?,?,?)`);
   taxD.forEach((t,i)=>insTD.run(CO,t[0],i,t[1],t[2],t[3],t[4],t[5],t[6]));
 
-  // Day books (faithful ranges from original DYBK_HELP)
+  // Day books
   const dyb = [['0100','Cash Book','CB','0'],['0200','Bank Book','BB','0'],['0300','Journal Voucher','JV','0'],
     ['0325','Rojmel','RJ','0'],['0350','Clearing Transaction','CL','0'],['1000','Rate Register','RR','1'],
     ['1320','Customer Transaction','CT','1'],['1330','Exchange Transaction','ET','1'],
@@ -323,63 +301,58 @@ function seedIfEmpty() {
   const insDyb = db.prepare(`INSERT INTO DYBK_PARM (CO_CODE,YR_CODE,DB_CODE,DB_NAME,DB_SORT,ERP_MODL) VALUES (?,?,?,?,?,?)`);
   for (const d of dyb) insDyb.run(CO,YR,...d);
 
-  console.log('[db] seeded demo company/year/masters');
-}
-seedIfEmpty();
+  // Standard reference masters (client types, instrument types, ledger/settlement params)
+  const insClty = db.prepare(`INSERT INTO CLTY_MAST (CO_CODE,CT_CODE,CT_NAME,BROK_RATE,REMARK) VALUES (?,?,?,?,'')`);
+  for (const [c,n,r] of [['C','Client (Retail)',0.03],['H','HNI / Large Client',0.02],['P','Proprietary',0.01],['S','Sub-Broker',0.025]]) insClty.run(CO,c,n,r);
+  const insInst = db.prepare(`INSERT INTO INST_MAST (CO_CODE,EXCN_CODE,INST_CODE,INST_NAME) VALUES (?,?,?,?)`);
+  for (const [ex,c,n] of [['MCX','FUTCOM','Commodity Future'],['MCX','OPTFUT','Options on Commodity Future'],
+    ['NSEFO','FUTIDX','Index Future'],['NSEFO','FUTSTK','Stock Future'],['NSEFO','OPTIDX','Index Option'],['NSEEQ','EQ','Equity Cash']]) insInst.run(CO,ex,c,n);
+  const insLp = db.prepare(`INSERT INTO LEDR_PARM (CO_CODE,YR_CODE,DB_CODE,SR_NO,AC_DESC,AC_CODE,MEM_NO) VALUES (?,?,?,?,?,?,'')`);
+  insLp.run(CO,YR,'0100',1,'Cash Book control','100001'); insLp.run(CO,YR,'0200',1,'Bank Book control','110001');
+  const insSp = db.prepare(`INSERT INTO SETL_PARM (CO_CODE,YR_CODE,EXCN_CODE,SR_NO,AC_DESC,AC_CODE,DB_CODE) VALUES (?,?,?,?,?,?,?)`);
+  insSp.run(CO,YR,'MCX',1,'Exchange Settlement A/c','920001','MCX');
+  insSp.run(CO,YR,'MCX',2,'Brokerage Income','410001','MCX');
+  insSp.run(CO,YR,'NSEFO',1,'Exchange Settlement A/c','920001','NSEFO');
 
-// idempotent: make sure accounts added in later versions exist in older DBs
-function ensureAccount(co, code, name, gr) {
-  const has = db.prepare(`SELECT 1 x FROM ACCT_MAST WHERE CO_CODE=? AND AC_CODE=?`).get(co, code);
-  if (!has) db.prepare(`INSERT INTO ACCT_MAST (CO_CODE,AC_CODE,AC_NAME,GR_CODE) VALUES (?,?,?,?)`).run(co, code, name, gr);
-}
-for (const c of db.prepare(`SELECT CO_CODE FROM COMP_PARM`).all()) {
-  ensureAccount(c.CO_CODE, '420001', 'Interest on Margin', '4100');
-  ensureAccount(c.CO_CODE, '920001', 'Exchange Settlement A/c', '3000');
-  ensureAccount(c.CO_CODE, '410002', 'Option Premium Income', '4000');
+  if (demo) {
+    // balanced opening capital (demo only)
+    const insAob = db.prepare(`INSERT INTO ACCT_OPBL (CO_CODE,YR_CODE,AC_CODE,OP_BAL,OP_SIGN) VALUES (?,?,?,?,?)`);
+    insAob.run(CO,YR,'110001',500000,'D'); insAob.run(CO,YR,'310001',500000,'C');
+    const insMem = db.prepare(`INSERT INTO MEMB_MAST (CO_CODE,MEM_CODE,MEM_NAME,SORT_NAME,MEM_TYPE,AC_CODE) VALUES (?,?,?,?,?,?)`);
+    for (const m of [['C0001','Rajesh Traders','RAJESH','C','2000'],['C0002','Priya Investments','PRIYA','C','2000'],
+      ['C0003','Amit Commodities','AMIT','C','2000'],['S0001','Partner Sub-Broker A','SUBBRK','S','2000']]) insMem.run(CO,...m);
+    const insCmd = db.prepare(`INSERT INTO CMDT_MAST (CO_CODE,EXCN_CODE,CMD_CODE,CMD_NAME,CMD_GROP,LOT_SIZE,RAT_UNIT) VALUES (?,?,?,?,?,?,?)`);
+    for (const c of [['MCX','GOLD','Gold','BULLION',100,1],['MCX','SILVER','Silver','BULLION',30,1],
+      ['MCX','CRUDEOIL','Crude Oil','ENERGY',100,1],['NSEFO','NIFTY','Nifty 50','INDEX',50,1],['NSEFO','BANKNIFTY','Bank Nifty','INDEX',15,1]]) insCmd.run(CO,...c);
+    const insCont = db.prepare(`INSERT INTO CONT_MAST (CO_CODE,EXCN_CODE,CMD_TYPE,CMD_CODE,CONT_NO,CONT_NAME,Expiry_Date,Base_Price,Tradable_Lot) VALUES (?,?,'FUT',?,?,?,?,?,?)`);
+    for (const c of [['MCX','GOLD','GOLD25FEB','Gold Feb 2025','2025-02-05',72000,100],
+      ['MCX','SILVER','SILVER25MAR','Silver Mar 2025','2025-03-05',86000,30],
+      ['NSEFO','NIFTY','NIFTY25JAN','Nifty Jan 2025','2025-01-30',23500,50]]) insCont.run(CO,...c);
+    const insScrip = db.prepare(`INSERT INTO EQSC_MAST (CO_CODE,SC_CODE,SC_NAME,ISIN,EXCN_CODE) VALUES (?,?,?,?, 'NSEEQ')`);
+    for (const s of [['RELIANCE','Reliance Industries Ltd','INE002A01018'],['TCS','Tata Consultancy Services','INE467B01029'],
+      ['INFY','Infosys Ltd','INE009A01021'],['HDFCBANK','HDFC Bank Ltd','INE040A01034']]) insScrip.run(CO,...s);
+  }
+  return { CO_CODE: CO, YR_CODE: YR };
 }
 
-// idempotent reference seed for the parameter masters (added in 1.1 full build)
-function ensureRows(table, keyCols, rows) {
-  for (const r of rows) {
-    const where = keyCols.map(k => `${k}=?`).join(' AND ');
-    const has = db.prepare(`SELECT 1 x FROM ${table} WHERE ${where}`).get(...keyCols.map(k => r[k]));
-    if (!has) {
-      const cols = Object.keys(r);
-      db.prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map(k => r[k]));
-    }
+// ---- seed -----------------------------------------------------------------
+// Clean install: only the admin login. Companies are created in the app.
+// Set FMT_SEED_DEMO=1 to also load the sample "Demo Broking" company.
+function seedIfEmpty() {
+  const n = db.prepare('SELECT COUNT(*) c FROM USER_MAST').get().c;
+  if (n > 0) return;
+  db.prepare(`INSERT INTO USER_MAST (US_CODE,US_NAME,PASS_WORD,US_LEVEL,US_GROUP)
+    VALUES ('0001','Administrator','admin','9','SA')`).run();
+  if (process.env.FMT_SEED_DEMO === '1') {
+    provisionCompany('01', { name:'Demo Broking Pvt. Ltd.', add1:'123 Market Road', city:'Mumbai', state:'Maharashtra',
+      phone:'022-12345678', email:'info@demobroking.in', pan:'AAAAA1111A', remark:'Member: MCX / NSE F&O',
+      yr:'2425', yrName:'2024-2025', opdt:'2024-04-01', cldt:'2025-03-31' }, { demo:true });
+    console.log('[db] seeded DEMO company 01 (FMT_SEED_DEMO=1)');
+  } else {
+    console.log('[db] clean install — admin user only; create a company in the app');
   }
 }
-for (const c of db.prepare(`SELECT CO_CODE FROM COMP_PARM`).all()) {
-  const CO = c.CO_CODE, YR = '2425';
-  ensureRows('CLTY_MAST', ['CO_CODE', 'CT_CODE'], [
-    { CO_CODE: CO, CT_CODE: 'C', CT_NAME: 'Client (Retail)', BROK_RATE: 0.03, REMARK: '' },
-    { CO_CODE: CO, CT_CODE: 'H', CT_NAME: 'HNI / Large Client', BROK_RATE: 0.02, REMARK: '' },
-    { CO_CODE: CO, CT_CODE: 'P', CT_NAME: 'Proprietary', BROK_RATE: 0.01, REMARK: '' },
-    { CO_CODE: CO, CT_CODE: 'S', CT_NAME: 'Sub-Broker', BROK_RATE: 0.025, REMARK: '' },
-  ]);
-  ensureRows('INST_MAST', ['CO_CODE', 'EXCN_CODE', 'INST_CODE'], [
-    { CO_CODE: CO, EXCN_CODE: 'MCX', INST_CODE: 'FUTCOM', INST_NAME: 'Commodity Future' },
-    { CO_CODE: CO, EXCN_CODE: 'MCX', INST_CODE: 'OPTFUT', INST_NAME: 'Options on Commodity Future' },
-    { CO_CODE: CO, EXCN_CODE: 'NSEFO', INST_CODE: 'FUTIDX', INST_NAME: 'Index Future' },
-    { CO_CODE: CO, EXCN_CODE: 'NSEFO', INST_CODE: 'FUTSTK', INST_NAME: 'Stock Future' },
-    { CO_CODE: CO, EXCN_CODE: 'NSEFO', INST_CODE: 'OPTIDX', INST_NAME: 'Index Option' },
-    { CO_CODE: CO, EXCN_CODE: 'NSEEQ', INST_CODE: 'EQ', INST_NAME: 'Equity Cash' },
-  ]);
-  ensureRows('UTID_MAST', ['CO_CODE', 'EXCN_CODE', 'USER_TID'], [
-    { CO_CODE: CO, EXCN_CODE: 'MCX', USER_TID: 'MCX001', UTID_NAME: 'Main Dealing Terminal', PRO_CLIENT: 'C', MEMB_NO: '' },
-    { CO_CODE: CO, EXCN_CODE: 'NSEFO', USER_TID: 'FO001', UTID_NAME: 'F&O Terminal', PRO_CLIENT: 'C', MEMB_NO: '' },
-  ]);
-  // ledger-posting + settlement parameters (accounts the settlement/voucher flow uses)
-  ensureRows('LEDR_PARM', ['CO_CODE', 'YR_CODE', 'DB_CODE', 'SR_NO'], [
-    { CO_CODE: CO, YR_CODE: YR, DB_CODE: '0100', SR_NO: 1, AC_DESC: 'Cash Book control', AC_CODE: '100001', MEM_NO: '' },
-    { CO_CODE: CO, YR_CODE: YR, DB_CODE: '0200', SR_NO: 1, AC_DESC: 'Bank Book control', AC_CODE: '110001', MEM_NO: '' },
-  ]);
-  ensureRows('SETL_PARM', ['CO_CODE', 'YR_CODE', 'EXCN_CODE', 'SR_NO'], [
-    { CO_CODE: CO, YR_CODE: YR, EXCN_CODE: 'MCX', SR_NO: 1, AC_DESC: 'Exchange Settlement A/c', AC_CODE: '920001', DB_CODE: 'MCX' },
-    { CO_CODE: CO, YR_CODE: YR, EXCN_CODE: 'MCX', SR_NO: 2, AC_DESC: 'Brokerage Income', AC_CODE: '410001', DB_CODE: 'MCX' },
-    { CO_CODE: CO, YR_CODE: YR, EXCN_CODE: 'NSEFO', SR_NO: 1, AC_DESC: 'Exchange Settlement A/c', AC_CODE: '920001', DB_CODE: 'NSEFO' },
-  ]);
-}
+seedIfEmpty();
 
 // ---- small helpers used by the API ----------------------------------------
 // node:sqlite cannot bind `undefined`; normalise it (and NaN) to null.
