@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, Ctx } from './api';
-import { money, cls, fyDate, Win, Panel, BtnBar, CmdBar, Lookup, Dialog, ReportScreen, OptGroup, CheckGroup, Viewer, DataGrid, Cell, useWin } from './components/fmt';
+import { Icon } from './components/Icons';
+import { money, cls, fyDate, Win, Panel, BtnBar, CmdBar, Lookup, HelpList, Dialog, MsgBox, MsgBoxBtn, HelpCol, focusNext, ReportScreen, OptGroup, CheckGroup, Viewer, DataGrid, Cell, useWin } from './components/fmt';
 
 function useExcn() {
   const [ex, setEx] = useState<any[]>([]);
@@ -12,32 +13,9 @@ const ddmmyyyy = (d: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(
 const dayName = (d: string) => { const t = new Date(d); return isNaN(+t) ? '' : t.toLocaleDateString('en-IN', { weekday: 'long' }); };
 
 /* ---------------- Home (FMT main window background) ---------------- */
-export function Dashboard({ ctx, company, onOpen }: { ctx: Ctx; company: any; onOpen?: (v: string, l: string) => void }) {
-  const [s, setS] = useState<any>(null);
-  useEffect(() => { api.stats({ co: ctx.co, yr: ctx.yr }).then(setS).catch(() => {}); }, [ctx.co, ctx.yr]);
-  const tiles = s ? [
-    ['Clients', s.clients], ['Accounts', s.accounts], ['Contracts', s.contracts],
-    ['Trades', s.trades], ['Open Trades', s.openTrades], ['Bills', s.bills],
-  ] : [];
-  const quick: [string, string][] = [['m:MEMB_MAST', 'Client Master'], ['rates', 'Rate Register'], ['trades', 'Client Transaction'],
-    ['settle', 'Close Settlement'], ['rpt:nop', 'Net Open Position (Oliya)'], ['rpt:ledger', 'Ledger']];
-  return (
-    <div className="home">
-      <div className="home-card">
-        <h1>{company?.CO_NAME || 'Company'}</h1>
-        <div className="muted">Company {ctx.co} · Financial Year {ctx.yr}</div>
-        <div className="quote">“If you can do better, please do it!”</div>
-        <div className="cards">
-          {tiles.map(([l, n]) => <div className="stat" key={l as string}><div className="n">{n}</div><div className="l">{l}</div></div>)}
-        </div>
-        <hr />
-        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {quick.map(([v, l]) => <button key={v} onClick={() => onOpen?.(v, l)}>{l}</button>)}
-        </div>
-        {s && <div className="muted" style={{ fontSize: 11, marginTop: 12 }}>Data file: {s.dbFile}</div>}
-      </div>
-    </div>
-  );
+// Home is an empty workspace (FMT's plain MDI background): everything is in the ribbon.
+export function Dashboard(_: { ctx: Ctx; company: any; onOpen?: (v: string, l: string) => void }) {
+  return <div className="home" />;
 }
 
 /* ---------------- Rate Register (FMT "1002 : MCX RATE REGISTER") ---------------- */
@@ -92,8 +70,7 @@ export function RateRegister({ ctx }: { ctx: Ctx }) {
               <td>{conts.find(c => c.CONT_NO === line.CONT_NO)?.CMD_CODE || ''}</td>
               <td className="inp" style={{ minWidth: 220 }}><Lookup value={line.CONT_NO || ''} rows={conts} codeKey="CONT_NO" nameKey={undefined} width={150} title="Contract"
                 cols={[{ k: 'CONT_NO', t: 'Contract', w: 130 }, { k: 'CMD_CODE', t: 'Symbol' }, { k: 'CONT_NAME', t: 'Name' }]} onChange={v => setLine({ ...line, CONT_NO: v })} /></td>
-              {RATE_COLS.map(([k]) => <td key={k} className="inp"><input className="num" inputMode="decimal" value={line[k] ?? ''} onChange={e => setLine({ ...line, [k]: e.target.value })}
-                onKeyDown={e => { if (e.key === 'Enter' && k === 'DEL_RATE') save(); }} /></td>)}
+              {RATE_COLS.map(([k]) => <td key={k} className="inp"><input className="num" inputMode="decimal" value={line[k] ?? ''} onChange={e => setLine({ ...line, [k]: e.target.value })} /></td>)}
             </tr>
           </tbody>
         </table>
@@ -105,82 +82,353 @@ export function RateRegister({ ctx }: { ctx: Ctx }) {
   );
 }
 
-/* ---------------- Trades / Opening ---------------- */
-export function Trades({ ctx, segment, opening, title }: { ctx: Ctx; segment?: string; opening?: boolean; title?: string }) {
+/* ---------------- Daily Transaction (FMT Pro) ----------------
+   Works as FMT Pro's Daily Transaction screen (seen by entering trades in FMT Pro itself):
+   * opens with the Help List of day books of this kind — one per exchange (1321 NCDEX CLIENT
+     TRANSACTION, 1322 MCX ...); the cursor starts on the Transaction Date;
+   * Enter on the date loads that day of the day book into the grid; a day with nothing
+     saved asks "Add New Record ?";
+   * Symbol, Cont.No and client cells: Enter on a code not in the list opens its Help List
+     (Cont.No lists only unexpired contracts of the symbol); a client with no brokerage
+     detail gets FMT Pro's "Brokerage and Margine not define for this Client";
+   * after the last cell a new line starts with Symbol and Cont.No copied from the line above;
+   * Save saves the whole day's grid; Del. Item marks one line (ZZZZZZZZ) and it goes on Save;
+     Delete deletes the whole day of the day book; Cancel drops the changes.
+   Kept in SLIP_DATA as FMT Pro does: a Seller / Buyer line is two slips (SR_NO n and 5000 + n).
+   Client / Exchange (1320/1330): Symbol · Cont.No · Qty · Rate · Seller · Buyer (+ TradeNo · Time · OrderNo)
+   Cut / Opening / Delivery (1340/1350/1380): Symbol · Cont.No · Sel/Buy · Qty · Rate · ClientCode · T (C/K/D)
+   Equity Client / Exchange (2020/2030): Script · Type (T/D) · Qty · Rate · Seller · Buyer (+ TradeNo ...)  */
+export type TrnBase = '1320' | '1330' | '1340' | '1350' | '1380' | '2020' | '2030';
+const SINGLE: Record<string, string> = { 1340: 'C', 1350: 'K', 1380: 'D' };
+type GLine = { key: number; sr?: number; CMD_CODE?: string; CONT_NO?: string; QTY?: any; RATE?: any; SELLER?: string; BUYER?: string;
+  SIGN?: string; PT?: string; TYPE?: string; TRADE_NO?: string; TRADE_TIME?: string; ODR_NO?: string; del?: boolean; moved?: boolean };
+let lineKey = 0;
+const ZZ = 'ZZZZZZZZ';
+// a line counts once something past Symbol / Cont.No is entered (the copied-down line alone is blank)
+const filled = (l?: GLine) => !!l && !!(l.QTY || l.RATE || l.SELLER || l.BUYER || l.PT);
+type Ask = { title: string; text: string; icon?: 'q' | 'i' | '!'; btns: MsgBoxBtn[] } | null;
+const hMemCols = [{ k: 'MEM_NAME', t: 'MEM_NAME' }, { k: 'MEM_CODE', t: 'MEM_CODE', w: 110 }];
+const symCols = [{ k: 'CMD_CODE', t: 'CMD_CODE', w: 130 }, { k: 'CMD_NAME', t: 'CMD_NAME' }, { k: 'CMD_TYPE', t: 'CMD_TYPE', w: 90 }];
+const contHelpCols = [{ k: 'CONT_NO', t: 'CONT_NO', w: 130 }, { k: 'CONT_NAME', t: 'CONT_NAME' }, { k: 'CMD_CODE', t: 'CMD_CODE', w: 110 }];
+const scrCols = [{ k: 'SC_CODE', t: 'Script', w: 120 }, { k: 'SC_NAME', t: 'Script Name' }];
+const fields = (el: Element | null | undefined) => Array.from(el?.querySelectorAll<HTMLElement>('input:not([readonly]), select') || []);
+
+/* A code cell of the grid: Enter on a code that is not in the list (or blank) opens the
+   Help List with what was typed; picking one moves on. F2 opens it too. */
+function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, onBlankEnter, readOnly }:
+  { value?: string; rows: any[]; codeKey: string; cols: HelpCol[]; title: string; onChange: (v: string, row?: any) => void; width?: number;
+    onDone?: (el: HTMLInputElement, row: any) => boolean | void; onBlankEnter?: (el: HTMLInputElement) => boolean; readOnly?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [help, setHelp] = useState<string | null>(null);
+  const find = (v: string) => rows.find(r => String(r[codeKey]).toUpperCase() === v.toUpperCase());
+  const done = (row: any) => { const el = ref.current; if (!el) return; if (!(onDone && onDone(el, row))) focusNext(el); };
+  return <>
+    <input ref={ref} className="code" style={{ width }} value={value ?? ''} readOnly={readOnly}
+      onChange={e => { const v = e.target.value.toUpperCase(); onChange(v, find(v)); }}
+      onKeyDown={e => {
+        if (readOnly) return;
+        if (e.key === 'F2') { e.preventDefault(); setHelp(value || ''); return; }
+        if (e.key !== 'Enter' || e.shiftKey) return;
+        const v = (value || '').trim();
+        if (!v && onBlankEnter && onBlankEnter(e.currentTarget)) { e.preventDefault(); return; }
+        e.preventDefault();
+        const row = v ? find(v) : null;
+        if (!row) { setHelp(v); return; }
+        done(row);
+      }} />
+    {help != null && <HelpList title={title} cols={cols} rows={rows} initial={help}
+      onClose={() => { setHelp(null); setTimeout(() => ref.current?.focus(), 0); }}
+      onPick={r => { setHelp(null); onChange(String(r[codeKey]), r); setTimeout(() => done(r), 0); }} />}
+  </>;
+}
+
+export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
+  const { close } = useWin();
+  const slip = SINGLE[base];                         // one-sided day book: C cut / K opening / D delivery
+  const single = !!slip;
+  const equity = base >= '2000', exchange = base === '1330' || base === '2030';
+  const opening = base === '1350';
+  const warnBrok = !single;                          // FMT Pro warns on client and exchange day books
   const excn = useExcn();
-  const [ex, setEx] = useState('');
+  const [books, setBooks] = useState<any[] | null>(null);
+  const [book, setBook] = useState<any>(null);
   const [date, setDate] = useState(fyDate(ctx));
-  const [all, setAll] = useState<any[]>([]);
+  const [mode, setMode] = useState<'date' | 'grid'>('date');
+  const [lines, setLines] = useState<GLine[]>([]);
+  const [had, setHad] = useState(false);             // the day has saved slips → Delete
+  const [settled, setSettled] = useState(false);
+  const [cur, setCur] = useState(0);
+  const [side, setSide] = useState<'S' | 'B' | ''>('');   // client cell with the cursor (Own Total)
+  const [ask, setAsk] = useState<Ask>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [syms, setSyms] = useState<any[]>([]);
   const [conts, setConts] = useState<any[]>([]);
   const [mems, setMems] = useState<any[]>([]);
-  const blankLine = () => ({ TRN_SIGN: 'B', TRN_TYPE: opening ? 'O' : 'R' });
-  const [line, setLine] = useState<any>(blankLine());
-  const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  useEffect(() => { if (excn.length && !ex) setEx(excn[0].EXCN_CODE); }, [excn]);
-  async function load() { if (ex) setAll(await api.trades({ co: ctx.co, yr: ctx.yr, excn: ex, type: opening ? 'O' : 'T' })); }
-  useEffect(() => { if (ex) { load(); api.master('CONT_MAST', { co: ctx.co, excn: ex }).then(setConts); } api.master('MEMB_MAST', { co: ctx.co }).then(setMems); }, [ex, ctx.co, ctx.yr]);
-  const rows = all.filter(r => String(r.TRN_DATE).slice(0, 10) === date);
-  const exName = excn.find(x => x.EXCN_CODE === ex)?.EXCN_NAME || ex;
-  const heading = opening ? 'Opening Transaction' : (title || 'Client Transaction');
-  const setL = (p: any) => setLine((l: any) => ({ ...l, ...p }));
+  const [brok, setBrok] = useState<Set<string> | null>(null);
+  const [prior, setPrior] = useState<any[]>([]);     // unsettled trades before this day's grid (Own Total)
+  const dateRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const ex = book?.EXCN_CODE || '';
+  const db = book?.DB_CODE || '';
+
+  useEffect(() => {
+    api.daybooks(ctx.co, ctx.yr, base).then((b: any[]) => { setBooks(b); if (b.length === 1) setBook(b[0]); })
+      .catch((e: any) => { setBooks([]); setMsg({ t: e.message, bad: true }); });
+    api.master('MEMB_MAST', { co_code: ctx.co }).then(setMems);
+  }, [ctx.co, ctx.yr, base]);
+  useEffect(() => {
+    if (!db) return;
+    setTimeout(() => dateRef.current?.focus(), 0);    // FMT Pro: the cursor starts at the date
+    if (equity) api.master('EQSC_MAST', { co_code: ctx.co }).then((r: any[]) =>
+      setConts(r.filter(s => !s.EXCN_CODE || s.EXCN_CODE === ex).map(s => ({ ...s, CONT_NO: s.SC_CODE, CMD_CODE: s.SC_CODE, CONT_NAME: s.SC_NAME }))));
+    else {
+      api.master('CONT_MAST', { co_code: ctx.co, excn_code: ex }).then(setConts);
+      api.master('CMDT_MAST', { co_code: ctx.co, excn_code: ex }).then(setSyms);
+    }
+    if (warnBrok) api.brokClients(ctx.co, ex).then((r: string[]) => setBrok(new Set(r))).catch(() => setBrok(null));
+  }, [db]);
+
+  const contOf = (no?: string) => conts.find(c => c.CONT_NO === no);
+  const nameOf = (c?: string) => mems.find(m => m.MEM_CODE === c)?.MEM_NAME || '';
+  const contsFor = (l: GLine) => conts.filter(c => (equity || !l.CMD_CODE || c.CMD_CODE === l.CMD_CODE)
+    && (equity || !c.Expiry_Date || String(c.Expiry_Date).slice(0, 10) >= date));
+  const newLine = (from?: GLine): GLine => ({ key: ++lineKey, CMD_CODE: from?.CMD_CODE, CONT_NO: from?.CONT_NO,
+    SIGN: single ? from?.SIGN || 'S' : undefined, TYPE: from?.TYPE || 'T' });
+  const setL = (i: number, p: Partial<GLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  const focusRow = (i: number, col = 0) => setTimeout(() => {
+    const f = fields(bodyRef.current?.rows[i]); (f[col] || f[0])?.focus(); (f[col] as HTMLInputElement)?.select?.();
+  }, 0);
+  const saveBtn = () => setTimeout(() => (document.activeElement?.closest('.mdi-window')?.querySelector('.btnbar button.primary') as HTMLElement)?.focus(), 0);
+  const focusDate = (delay = 0) => setTimeout(() => { dateRef.current?.focus(); }, delay);
+
+  function pickBook(b: any) { setBook(b); setMode('date'); setLines([]); setMsg(null); }
+  function changeEx(v: string) {
+    const b = (books || []).find(x => x.EXCN_CODE === v);
+    if (b) pickBook(b);
+    else if (v && excn.some(x => x.EXCN_CODE === v)) setMsg({ t: `No ${v} day book of this kind`, bad: true });
+  }
+  function toDate(delay = 0) { setMode('date'); setLines([]); setHad(false); setSettled(false); setCur(0); setSide(''); focusDate(delay); }
+
+  // Enter on the Transaction Date: load the day, or ask to add a new one
+  async function openDay() {
+    if (!db || !date) return;
+    setMsg(null);
+    try {
+      const [d, tr] = await Promise.all([
+        api.slipDay({ co: ctx.co, yr: ctx.yr, db, excn: ex, date }),
+        api.trades({ co: ctx.co, yr: ctx.yr, excn: ex }),
+      ]);
+      const baseCode = String(Math.floor(+db / 10) * 10);
+      setPrior(tr.filter((t: any) => t.MOVED !== 'Y' && String(t.TRN_DATE).slice(0, 10) <= date
+        && !(String(t.TRN_DATE).slice(0, 10) === date && (t.DB_CODE === db || t.DB_CODE === baseCode))));
+      const ls: GLine[] = d.lines.map((l: any) => ({ ...l, key: ++lineKey }));
+      if (ls.length) start(ls, true, d.settled);
+      else setAsk({ title: 'New Transaction', text: 'Add New Record ?', btns: [
+        { t: '&Yes', def: true, on: () => { setAsk(null); start([], false, false); } },
+        { t: '&No', on: () => { setAsk(null); focusDate(); } }] });
+    } catch (e: any) { setMsg({ t: e.message, bad: true }); }
+  }
+  function start(ls: GLine[], saved: boolean, isSettled: boolean) {
+    setLines(isSettled ? ls : [...ls, newLine(ls[ls.length - 1])]);
+    setHad(saved); setSettled(isSettled); setMode('grid'); setCur(0);
+    if (isSettled) {
+      setMsg({ t: 'This day is settled — roll back the settlement to change it', bad: true });
+      setTimeout(() => (dateRef.current?.closest('.mdi-window')?.querySelectorAll('.btnbar button')[1] as HTMLElement)?.focus(), 0);   // Cancel
+    }
+    else focusRow(0);
+  }
+  // after the last cell of a line: next line (a new one, Symbol + Cont.No copied, after the last)
+  function nextLine(i: number) {
+    if (i < lines.length - 1) { focusRow(i + 1); return; }
+    if (!filled(lines[i])) { saveBtn(); return; }
+    setLines(ls => [...ls, newLine(ls[i])]);
+    focusRow(i + 1);
+  }
+  // a client code was entered: FMT Pro's brokerage alert, then go on
+  function clientDone(el: HTMLInputElement, code: string, then: () => void) {
+    if (warnBrok && brok && !brok.has(code)) {
+      setAsk({ title: 'Brokerage Alert', icon: '!', text: 'Brokerage and Margine not define for this Client',
+        btns: [{ t: '&OK', def: true, on: () => { setAsk(null); setTimeout(then, 0); } }] });
+      return true;
+    }
+    then(); void el; return true;
+  }
 
   async function save() {
     setMsg(null);
-    if (!line.PT_CODE || !line.CONT_NO || !line.TRN_QTY || !line.TRN_RATE) { setMsg({ t: 'Client, contract, qty and rate are required', bad: true }); return; }
-    const cont = conts.find(c => c.CONT_NO === line.CONT_NO);
+    if (mode !== 'grid' || settled) return;
+    const payload = lines.filter(l => !l.del && filled(l)).map(({ key, del, moved, sr, ...l }) => l);
     try {
-      await api.saveTrade({ ID: line.ID, CO_CODE: ctx.co, YR_CODE: ctx.yr, EXCN_CODE: ex, TRN_DATE: date,
-        CMD_CODE: cont?.CMD_CODE, CONT_NO: line.CONT_NO, PT_CODE: line.PT_CODE, TRN_SIGN: line.TRN_SIGN,
-        TRN_QTY: +line.TRN_QTY, TRN_RATE: +line.TRN_RATE, TRN_TYPE: opening ? 'O' : (line.TRN_TYPE || 'R'), STL_DATE: line.STL_DATE || date,
-        TRN_NO: line.TRN_NO, SEGMENT: segment || 'FUT', DB_CODE: opening ? '1350' : undefined });
-      setLine(blankLine()); await load(); setMsg({ t: 'Saved.' });
+      const r = await api.saveSlipDay({ co: ctx.co, yr: ctx.yr, db, excn: ex, date, lines: payload });
+      setMsg({ t: `Saved ${r.lines} line${r.lines === 1 ? '' : 's'}.` });
+      toDate(30);                                   // FMT Pro: the grid clears, the cursor goes back to the date
     } catch (e: any) { setMsg({ t: e.message, bad: true }); }
   }
-  async function del() {
-    if (!line.ID || !confirm('Delete this transaction?')) return;
-    try { await api.delTrade(line.ID); setLine(blankLine()); load(); setMsg({ t: 'Deleted.' }); } catch (e: any) { setMsg({ t: e.message, bad: true }); }
+  function cancel() { setMsg(null); toDate(); }
+  function delDay() {
+    setAsk({ title: 'Delete Record', text: 'Are you Sure to Delete Record ?', btns: [
+      { t: '&Yes', on: async () => {
+        setAsk(null);
+        try { const r = await api.delSlipDay({ co: ctx.co, yr: ctx.yr, db, excn: ex, date }); setMsg({ t: `Deleted ${r.deleted} slip${r.deleted === 1 ? '' : 's'}.` }); toDate(); }
+        catch (e: any) { setMsg({ t: e.message, bad: true }); }
+      } },
+      { t: '&No', def: true, on: () => { setAsk(null); focusRow(cur); } }] });
   }
-  const buy = rows.filter(r => r.TRN_SIGN === 'B').reduce((a, r) => a + (+r.TRN_QTY || 0), 0);
-  const sell = rows.filter(r => r.TRN_SIGN === 'S').reduce((a, r) => a + (+r.TRN_QTY || 0), 0);
+  function delItem() {
+    const l = lines[cur];
+    if (!l || settled) return;
+    if (l.del) { setL(cur, { del: false }); focusRow(cur); return; }
+    if (!filled(l)) { if (!l.sr && lines.length > 1 && cur < lines.length - 1) setLines(ls => ls.filter((_, j) => j !== cur)); return; }
+    setAsk({ title: 'Delete Record', text: 'Are you Sure to Delete ?', btns: [
+      { t: '&Yes', on: () => { setAsk(null); setL(cur, { del: true }); focusRow(Math.min(cur + 1, lines.length - 1)); } },
+      { t: '&No', def: true, on: () => { setAsk(null); focusRow(cur); } }] });
+  }
+
+  // Own Total: the client of the cell with the cursor, in this line's contract
+  const cl = lines[cur];
+  const ownPt = cl ? (single ? cl.PT : side === 'B' ? cl.BUYER : cl.SELLER || cl.BUYER) || '' : '';
+  const own = (() => {
+    const o = { open: 0, openV: 0, sq: 0, sv: 0, bq: 0, bv: 0 };
+    if (!ownPt || !cl?.CONT_NO) return o;
+    for (const t of prior) if (t.PT_CODE === ownPt && t.CONT_NO === cl.CONT_NO) {
+      const q = (t.TRN_SIGN === 'B' ? 1 : -1) * (+t.TRN_QTY || 0); o.open += q; o.openV += q * (+t.TRN_RATE || 0);
+    }
+    for (const l of lines) if (!l.del && l.CONT_NO === cl.CONT_NO) {
+      const q = +l.QTY || 0, v = q * (+l.RATE || 0);
+      const sells = single ? l.PT === ownPt && l.SIGN === 'S' : l.SELLER === ownPt;
+      const buys = single ? l.PT === ownPt && l.SIGN === 'B' : l.BUYER === ownPt;
+      if (sells) { o.sq += q; o.sv += v; }
+      if (buys) { o.bq += q; o.bv += v; }
+    }
+    return o;
+  })();
+  const ownNet = own.open + own.bq - own.sq;
+  const avg = (v: number, q: number) => (q ? v / q : 0);
+  // Totals of the day's grid: Sell / Buy / Net (a Seller / Buyer line counts on both sides)
+  const tot = (f: (l: GLine) => boolean) => {
+    const ls = lines.filter(l => !l.del && f(l)); const q = ls.reduce((a, l) => a + (+l.QTY || 0), 0);
+    return { q, v: ls.reduce((a, l) => a + (+l.QTY || 0) * (+l.RATE || 0), 0) };
+  };
+  const sell = tot(l => (single ? l.SIGN === 'S' && !!l.CONT_NO : !!l.SELLER)), buy = tot(l => (single ? l.SIGN === 'B' && !!l.CONT_NO : !!l.BUYER));
+  const netQ = buy.q - sell.q;
+
+  if (!book) return (
+    <Win title={books && !books.length ? 'No day book' : 'Help List'} db size="wide">
+      {books && !books.length && <Panel><div className="muted">No {equity ? 'equity' : 'futures'} exchange in the Exchange Master.</div></Panel>}
+      {books && books.length > 1 && <HelpList cols={[{ k: 'DB_CODE', t: 'DB CODE', w: 110 }, { k: 'DB_NAME', t: 'DB NAME' }]} rows={books}
+        onPick={pickBook} onClose={close} />}
+      <MsgNote m={msg} />
+    </Win>
+  );
+
+  const grid = mode === 'grid';
+  const ro = !grid || settled;
+  const nCols = 2 + (single ? 1 : 0) + 2 + 2 + (exchange ? 3 : 0) + 1;
+  const memRows = mems;
   return (
-    <Win title={`${heading} : ${exName}`} db size="wide">
+    <Win title={`${db} : ${book.DB_NAME}`} db size="wide">
       <Panel>
-        <div className="fr cols2" style={{ ['--lw' as any]: '110px' }}>
-          <label>Exchange Code</label><Lookup value={ex} rows={excn} codeKey="EXCN_CODE" nameKey="EXCN_NAME" cols={excnCols} title="Exchange" onChange={v => setEx(v)} />
-          <label>Date</label><div className="fx"><input type="date" style={{ width: 160 }} value={date} onChange={e => setDate(e.target.value)} /><input className="name ro" readOnly tabIndex={-1} value={dayName(date)} /></div>
+        <div className="fr cols2" style={{ ['--lw' as any]: '120px' }}>
+          <label>Exchange Code</label><Lookup value={ex} readOnly={grid} rows={excn.filter(x => (books || []).some(b => b.EXCN_CODE === x.EXCN_CODE))}
+            codeKey="EXCN_CODE" nameKey="EXCN_NAME" cols={excnCols} title="Exchange" onChange={changeEx} />
+          <label>Transaction Date</label><div className="fx">
+            <input ref={dateRef} type="date" style={{ width: 160 }} value={date} readOnly={grid}
+              onChange={e => setDate(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !grid) { e.preventDefault(); openDay(); } }} />
+            <input className="name ro" readOnly tabIndex={-1} value={dayName(date)} /></div>
         </div>
       </Panel>
-      <div className="gwrap" style={{ maxHeight: '52vh', marginBottom: 6 }}>
-        <table className="grid">
-          <thead><tr><th className="sr">Sr</th><th>Client Code</th><th>Client Name</th><th>Contract</th><th>B/S</th><th className="num">Qty (Lots)</th><th className="num">Rate</th>{!opening && <th>Type</th>}<th>{opening ? 'Ref No' : 'Trade No'}</th><th>Settled</th></tr></thead>
-          <tbody>
-            {rows.map((r, i) => <tr key={r.ID} className={line.ID === r.ID ? 'sel' : ''} onClick={() => r.MOVED !== 'Y' ? setLine({ ...r }) : setMsg({ t: 'Settled trades cannot be edited', bad: true })}>
-              <td className="sr">{i + 1}</td><td>{r.PT_CODE}</td><td>{r.MEM_NAME}</td><td>{r.CONT_NO}</td>
-              <td><span className={'badge ' + (r.TRN_SIGN === 'B' ? 'b' : 's')}>{r.TRN_SIGN === 'B' ? (opening ? 'LONG' : 'BUY') : (opening ? 'SHORT' : 'SELL')}</span></td>
-              <td className="num">{r.TRN_QTY}</td><td className="num">{money(r.TRN_RATE)}</td>
-              {!opening && <td>{({ R: 'Regular', D: 'Delivery', C: 'Cut' } as any)[r.TRN_TYPE] || r.TRN_TYPE}</td>}
-              <td>{r.TRN_NO}</td><td>{r.MOVED === 'Y' ? '✔' : ''}</td>
-            </tr>)}
-            <tr className="newrow">
-              <td className="sr">{line.ID ? '✎' : rows.length + 1}</td>
-              <td className="inp" colSpan={2} style={{ minWidth: 260 }}><Lookup value={line.PT_CODE || ''} rows={mems} codeKey="MEM_CODE" nameKey="MEM_NAME" width={90} title="Client"
-                cols={[{ k: 'MEM_CODE', t: 'Client Code', w: 100 }, { k: 'MEM_NAME', t: 'Client Name' }]} onChange={v => setL({ PT_CODE: v })} /></td>
-              <td className="inp" style={{ minWidth: 190 }}><Lookup value={line.CONT_NO || ''} rows={conts} codeKey="CONT_NO" width={140} title="Contract"
-                cols={[{ k: 'CONT_NO', t: 'Contract', w: 130 }, { k: 'CMD_CODE', t: 'Symbol' }, { k: 'CONT_NAME', t: 'Name' }]}
-                onChange={(v, c) => setL({ CONT_NO: v, ...(opening && c && !line.TRN_RATE ? { TRN_RATE: c.Base_Price } : {}) })} /></td>
-              <td className="inp"><select value={line.TRN_SIGN} onChange={e => setL({ TRN_SIGN: e.target.value })}><option value="B">{opening ? 'Long' : 'Buy'}</option><option value="S">{opening ? 'Short' : 'Sell'}</option></select></td>
-              <td className="inp"><input className="num" inputMode="numeric" value={line.TRN_QTY ?? ''} onChange={e => setL({ TRN_QTY: e.target.value })} /></td>
-              <td className="inp"><input className="num" inputMode="decimal" value={line.TRN_RATE ?? ''} onChange={e => setL({ TRN_RATE: e.target.value })} /></td>
-              {!opening && <td className="inp"><select value={line.TRN_TYPE} onChange={e => setL({ TRN_TYPE: e.target.value })}><option value="R">Regular</option><option value="D">Delivery</option><option value="C">Cut</option></select></td>}
-              <td className="inp"><input value={line.TRN_NO ?? ''} onChange={e => setL({ TRN_NO: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') save(); }} /></td>
-              <td></td>
-            </tr>
+      <div className="gwrap" style={{ maxHeight: '46vh', marginBottom: 0 }}>
+        <table className="grid ft-grid">
+          <thead><tr><th className="sr">Sr</th>
+            {equity ? <><th>Script</th><th>Type</th></> : <><th>Symbol</th><th>Cont.No</th></>}
+            {single && <th>Sel/Buy</th>}<th className="num">Qty</th><th className="num">Rate</th>
+            {single ? <><th>ClientCode</th><th>T</th></> : <><th>Seller</th><th>Buyer</th></>}
+            {exchange && <><th>TradeNo</th><th>Time</th><th>OrderNo</th></>}</tr></thead>
+          <tbody ref={bodyRef}>
+            {!grid && <tr className="idle"><td className="sr">1</td><td colSpan={nCols - 1} className="muted">Press Enter on the Transaction Date</td></tr>}
+            {grid && lines.map((l, i) => {
+              const last = i === lines.length - 1;
+              const rowFocus = (s: 'S' | 'B' | '') => () => setSide(s);
+              if (l.del) return <tr key={l.key} className={'del' + (cur === i ? ' sel' : '')} tabIndex={-1} onFocus={() => setCur(i)} onClick={() => setCur(i)}>
+                <td className="sr">{i + 1}</td><td>{ZZ}</td><td />{single && <td />}<td className="num">0</td><td className="num">0.00</td>
+                {single ? <><td>{ZZ}</td><td>{slip}</td></> : <><td>{ZZ}</td><td>{ZZ}</td></>}{exchange && <><td /><td /><td /></>}</tr>;
+              const contRows = contsFor(l);
+              const qtyKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+                if (e.key === 'Enter' && !e.shiftKey && last && !l.QTY && !l.RATE) { e.preventDefault(); saveBtn(); }   // nothing more to enter
+              };
+              const lastKey = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); nextLine(i); } };
+              return <tr key={l.key} className={(cur === i ? 'sel' : '') + (l.moved ? ' moved' : '')} onFocus={() => setCur(i)}>
+                <td className="sr">{i + 1}</td>
+                {equity ? <>
+                  <td className="inp" onFocus={rowFocus('')}><CodeCell value={l.CONT_NO} rows={contRows} codeKey="CONT_NO" cols={scrCols} title="Script" width={130} readOnly={ro}
+                    onBlankEnter={() => (last ? (saveBtn(), true) : false)} onChange={v => setL(i, { CONT_NO: v, CMD_CODE: v })} /></td>
+                  <td className="inp"><select value={l.TYPE === 'D' ? 'D' : 'T'} disabled={ro} onChange={e => setL(i, { TYPE: e.target.value })}>
+                    <option value="T">T</option><option value="D">D</option></select></td>
+                </> : <>
+                  <td className="inp" onFocus={rowFocus('')}><CodeCell value={l.CMD_CODE} rows={syms} codeKey="CMD_CODE" cols={symCols} title="Help..." width={110} readOnly={ro}
+                    onBlankEnter={() => (last ? (saveBtn(), true) : false)}
+                    onChange={(v, r) => setL(i, { CMD_CODE: v, ...(r && contOf(l.CONT_NO)?.CMD_CODE !== v ? { CONT_NO: '' } : {}) })} /></td>
+                  <td className="inp"><CodeCell value={l.CONT_NO} rows={contRows} codeKey="CONT_NO" cols={contHelpCols} title="Help..." width={120} readOnly={ro}
+                    onChange={(v, r) => setL(i, { CONT_NO: v, ...(r ? { CMD_CODE: r.CMD_CODE } : {}), ...(opening && r && !l.RATE ? { RATE: r.Base_Price } : {}) })} /></td>
+                </>}
+                {single && <td className="inp"><select value={l.SIGN || 'S'} disabled={ro} onChange={e => setL(i, { SIGN: e.target.value })}>
+                  <option value="S">S</option><option value="B">B</option></select></td>}
+                <td className="inp"><input className="num" inputMode="numeric" readOnly={ro} value={l.QTY ?? ''} onKeyDown={qtyKey} onChange={e => setL(i, { QTY: e.target.value })} /></td>
+                <td className="inp"><input className="num" inputMode="decimal" readOnly={ro} value={l.RATE ?? ''} onChange={e => setL(i, { RATE: e.target.value })} /></td>
+                {single ? <>
+                  <td className="inp" onFocus={rowFocus('S')}><CodeCell value={l.PT} rows={memRows} codeKey="MEM_CODE" cols={hMemCols} title="Help..." width={90} readOnly={ro}
+                    onChange={v => setL(i, { PT: v })} onDone={el => clientDone(el, l.PT || '', () => nextLine(i))} /></td>
+                  <td className="tcol">{slip}</td>
+                </> : <>
+                  <td className="inp" onFocus={rowFocus('S')}><CodeCell value={l.SELLER} rows={memRows} codeKey="MEM_CODE" cols={hMemCols} title="Help..." width={90} readOnly={ro}
+                    onBlankEnter={el => { focusNext(el); return true; }}
+                    onChange={v => setL(i, { SELLER: v })} onDone={el => clientDone(el, l.SELLER || '', () => focusNext(el))} /></td>
+                  <td className="inp" onFocus={rowFocus('B')}><CodeCell value={l.BUYER} rows={memRows} codeKey="MEM_CODE" cols={hMemCols} title="Help..." width={90} readOnly={ro}
+                    onBlankEnter={el => { if (exchange) focusNext(el); else nextLine(i); return true; }}
+                    onChange={v => setL(i, { BUYER: v })} onDone={el => clientDone(el, l.BUYER || '', () => (exchange ? focusNext(el) : nextLine(i)))} /></td>
+                </>}
+                {exchange && <>
+                  <td className="inp"><input readOnly={ro} value={l.TRADE_NO ?? ''} onChange={e => setL(i, { TRADE_NO: e.target.value })} /></td>
+                  <td className="inp"><input readOnly={ro} value={l.TRADE_TIME ?? ''} placeholder="hh:mm:ss" onChange={e => setL(i, { TRADE_TIME: e.target.value })} /></td>
+                  <td className="inp"><input readOnly={ro} value={l.ODR_NO ?? ''} onKeyDown={lastKey} onChange={e => setL(i, { ODR_NO: e.target.value })} /></td>
+                </>}
+              </tr>;
+            })}
           </tbody>
         </table>
       </div>
-      <div className="grid-foot"><span>{rows.length} trade(s)</span><span className="sp" /><span className="muted">Buy <b className="pos">{buy}</b> · Sell <b className="neg">{sell}</b> · Net <b className={cls(buy - sell)}>{buy - sell}</b></span></div>
-      <CmdBar note={msg && <span className={msg.bad ? 'err' : 'ok'}>{msg.t}</span>} onSave={save}
-        onCancel={() => { setLine(blankLine()); setMsg(null); }} onDelete={del} canDelete={!!line.ID} />
+      <div className="ft-names">
+        <span className="pos">{grid && lines.length ? `${cur + 1}/${lines.length}` : ''}</span>
+        <span>{cl && !cl.del ? nameOf(single ? cl.PT : cl.SELLER) : ''}</span>
+        <span>{cl && !cl.del && !single ? nameOf(cl.BUYER) : ''}</span>
+        <span>{cl && !cl.del ? contOf(cl.CONT_NO)?.CONT_NAME || '' : ''}</span>
+        <button type="button" className="sm" disabled={ro} onClick={() => nextLine(cur)}>Sa<u>v</u>e Item</button>
+        <button type="button" className="sm" disabled={ro || !cl} onClick={delItem}>Del. <u>I</u>tem</button>
+      </div>
+      <div className="ft-foot">
+        <table className="grid ft-tot ft-own">
+          <thead><tr><th>{ownPt ? `${ownPt}-` : 'Own Total'}</th><th className="num">Qty</th><th className="num">Avg. Rate</th></tr></thead>
+          <tbody>
+            <tr><td>Open</td><td className={'num ' + cls(own.open)}>{own.open}</td><td className="num">{money(avg(own.openV, own.open))}</td></tr>
+            <tr><td>Sell</td><td className="num">{own.sq}</td><td className="num">{money(avg(own.sv, own.sq))}</td></tr>
+            <tr><td>Buy</td><td className="num">{own.bq}</td><td className="num">{money(avg(own.bv, own.bq))}</td></tr>
+            <tr className="net"><td>Net {ownNet > 0 ? 'B' : ownNet < 0 ? 'S' : ''}</td><td className={'num ' + cls(ownNet)}>{ownNet}</td>
+              <td className="num">{money(avg(own.openV + own.bv - own.sv, ownNet))}</td></tr>
+          </tbody>
+        </table>
+        <span className="sp" />
+        <table className="grid ft-tot">
+          <thead><tr><th>Totals</th><th className="num">Qty</th><th className="num">Avg. Rate</th></tr></thead>
+          <tbody>
+            <tr><td>Sell</td><td className="num">{sell.q}</td><td className="num">{money(avg(sell.v, sell.q))}</td></tr>
+            <tr><td>Buy</td><td className="num">{buy.q}</td><td className="num">{money(avg(buy.v, buy.q))}</td></tr>
+            <tr className="net"><td>Net {netQ > 0 ? 'B' : netQ < 0 ? 'S' : ''}</td><td className={'num ' + cls(netQ)}>{netQ}</td>
+              <td className="num">{money(netQ ? (buy.v - sell.v) / netQ : 0)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <CmdBar note={<MsgNote m={msg} />} onSave={grid && !settled ? save : undefined} onCancel={cancel} onDelete={delDay} canDelete={grid && had && !settled} />
+      {ask && <MsgBox title={ask.title} text={ask.text} icon={ask.icon} btns={ask.btns} />}
     </Win>
   );
 }
@@ -257,8 +505,7 @@ export function PositionAction({ ctx, mode }: { ctx: Ctx; mode: 'C' | 'D' }) {
           <label>Open Position</label><input className="ro" readOnly tabIndex={-1}
             value={act ? `${Math.abs(act.netLots)} lot(s) ${act.netLots > 0 ? 'LONG → posts SELL' : 'SHORT → posts BUY'}` : 'Click a position above'} />
           <label>Qty (lots)</label><input className="num" style={{ maxWidth: 140 }} disabled={!act} value={act?.qty ?? ''} onChange={e => setAct({ ...act, qty: e.target.value })} />
-          <label>{word} Rate</label><input className="num" style={{ maxWidth: 160 }} disabled={!act} value={act?.rate ?? ''} onChange={e => setAct({ ...act, rate: e.target.value })}
-            onKeyDown={e => { if (e.key === 'Enter') exec(); }} />
+          <label>{word} Rate</label><input className="num" style={{ maxWidth: 160 }} disabled={!act} value={act?.rate ?? ''} onChange={e => setAct({ ...act, rate: e.target.value })} />
         </div>
       </Panel>
       <BtnBar note={<MsgNote m={msg} />} btns={[
@@ -317,7 +564,7 @@ export function Options({ ctx, segment }: { ctx: Ctx; segment?: string }) {
               <td className="num">{money(r.STRIKE)}</td><td>{r.OPT_TYPE}</td>
               <td><span className={'badge ' + (r.OP_SIGN === 'B' ? 'b' : 's')}>{r.OP_SIGN === 'B' ? 'BUY' : 'SELL'}</span></td>
               <td className="num">{r.OP_QTY}</td><td className="num">{money(r.OP_PREM)}</td><td className="num">{money(premVal(r))}</td>
-              <td>{r.MOVED === 'Y' ? '✔' : ''}</td>
+              <td>{r.MOVED === 'Y' ? <Icon name="tick" size={14} /> : ''}</td>
             </tr>)}
             {!rows.length && <tr><td colSpan={11} className="muted" style={{ textAlign: 'center' }}>No option trades yet.</td></tr>}
           </tbody>
@@ -593,8 +840,8 @@ export function Settlement({ ctx, title }: { ctx: Ctx; title?: string }) {
         <div className="fr" style={{ ['--lw' as any]: '190px' }}>
           <label>Settlement for the Date of</label><div className="fx"><input type="date" style={{ width: 160 }} value={date} onChange={e => setDate(e.target.value)} /><input className="name ro" readOnly tabIndex={-1} value={dayName(date)} style={{ maxWidth: 130 }} /></div>
           <label>Exchange Code</label><Lookup value={ex} rows={excn} codeKey="EXCN_CODE" nameKey="EXCN_NAME" cols={excnCols} title="Exchange" onChange={v => setEx(v)} />
-          {!isRollback && <><label>Brokerage per Lot (₹)</label><input className="num" style={{ maxWidth: 160 }} value={brokPerLot} onChange={e => setBrokPerLot(e.target.value)} />
-            <label>Brokerage % of Turnover</label><input className="num" style={{ maxWidth: 160 }} value={brokPct} onChange={e => setBrokPct(e.target.value)} /></>}
+          {!isRollback && <><label title="Used only for clients with no Brokerage Detail in Client Master">Default Brkg / Lot (₹)</label><input className="num" style={{ maxWidth: 160 }} value={brokPerLot} onChange={e => setBrokPerLot(e.target.value)} />
+            <label title="Used only for clients with no Brokerage Detail in Client Master">Default Brkg % Turnover</label><input className="num" style={{ maxWidth: 160 }} value={brokPct} onChange={e => setBrokPct(e.target.value)} /></>}
         </div>
       </Panel>
       <BtnBar center note={msg && <span className={msg.bad ? 'err' : 'ok'}>{busy ? 'Working…' : msg.t}</span>} btns={[
@@ -695,7 +942,7 @@ export function Reports({ ctx, kind, arg, label }: { ctx: Ctx; kind: string; arg
 
   const groups = <>
     {kind === 'ledger' && <OptGroup value={kkind} onChange={v => { setKkind(v); setKey(''); }} options={[['account', '&General Ledger'], ['member', '&Client Ledger']]} />}
-    <div className="optgrp"><label style={{ cursor: 'default' }}>📄 Output opens as a print preview</label><div className="muted" style={{ fontSize: 11.5 }}>Use Print in the preview to print or save as PDF.</div></div>
+    <div className="optgrp"><label style={{ cursor: 'default' }}>Output opens as a print preview</label><div className="muted" style={{ fontSize: 11.5 }}>Use Print in the preview to print or save as PDF.</div></div>
   </>;
 
   const extra = <>
@@ -768,8 +1015,9 @@ function ReportBody({ kind, data }: { kind: string; data: any }) {
     case 'bkrrpt': return P(['Client', 'Name', 'Bills', 'Turnover', 'Brokerage', 'GST'],
       data.rows.map((r: any) => [r.PT_CODE, r.MEM_NAME, r.bills, { n: r.turnover, m: 1 }, { n: r.brokerage, m: 1 }, { n: r.gst, m: 1 }]),
       ['', 'TOTAL', '', { n: data.tot.turnover, m: 1 }, { n: data.tot.brokerage, m: 1 }, { n: data.tot.gst, m: 1 }]);
-    case 'mastbrok': return P(['Client', 'Name', 'Type', 'Type Name', 'Def Brok %', 'Rec Int %', 'Pay Int %'],
-      data.map((r: any) => [r.MEM_CODE, r.MEM_NAME, r.MEM_TYPE, r.CT_NAME || '', { n: r.BROK_RATE, m: 1 }, { n: r.REC_INT, m: 1 }, { n: r.PAY_INT, m: 1 }]));
+    case 'mastbrok': return P(['Client', 'Name', 'Date', 'Exchange', 'Instrument', 'Symbol', 'Cal.Opt', 'Method', 'Brokerage Rate', 'Rate/Per', 'Min. Brokerage'],
+      data.map((r: any) => [r.MEM_CODE, r.MEM_NAME, ddmmyyyy(String(r.MEM_DATE || '')), r.EXCN_CODE, r.CMD_TYPE || 'All', r.CMD_CODE || 'All',
+        r.COM_OPT, r.CAL_MTHD, { n: r.COM_RATE, m: 1 }, { n: r.COM_PER }, { n: r.MIN_COM, m: 1 }]));
     case 'trialdiff': return <>
       {P(['Particulars', 'Amount'], [['Total Debit', { n: data.dr, m: 1 }], ['Total Credit', { n: data.cr, m: 1 }]], ['Difference (Dr − Cr)', { n: data.difference, m: 1 }])}
       <p>{Math.abs(data.difference) < 0.005 ? 'Trial balance tallies — books are balanced.' : 'Books are out of balance by the amount above.'}</p></>;
@@ -826,7 +1074,7 @@ export function BankData({ ctx }: { ctx: Ctx }) {
             {rows.map((r, i) => <tr key={r.ID} className={form.ID === r.ID ? 'sel' : ''} onClick={() => { setForm({ ...r }); setMsg(null); }}>
               <td className="sr">{i + 1}</td><td>{ddmmyyyy(r.TRAN_DATE)}</td><td>{r.VCH_NO}</td><td>{r.AC_NAME || r.MEM_NAME || r.AC_CODE || r.MEMB_NO}</td><td>{r.TRAN_DESC}</td>
               <td className="num">{r.DR_AMT ? money(r.DR_AMT) : ''}</td><td className="num">{r.CR_AMT ? money(r.CR_AMT) : ''}</td>
-              <td>{ddmmyyyy(r.CLG_DATE)}</td><td>{r.RECONCILED === 'Y' ? '✔' : ''}</td>
+              <td>{ddmmyyyy(r.CLG_DATE)}</td><td>{r.RECONCILED === 'Y' ? <Icon name="tick" size={14} /> : ''}</td>
             </tr>)}
             {!rows.length && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>No bank statement lines.</td></tr>}
           </tbody>
@@ -1038,7 +1286,7 @@ export function Backup() {
     <Win title="Data Base Management" size="narrow" sub="All companies live in the Supabase Postgres database — backup / restore = one JSON file.">
       <Panel cap="Backup Data Base">
         <p className="muted" style={{ marginTop: 0 }}>Download a point-in-time copy of every table as a JSON file.</p>
-        <button className="primary" disabled={busy} onClick={download}>⬇ Download Backup (.json)</button>
+        <button className="primary" disabled={busy} onClick={download}><Icon name="download" size={14} /> Download Backup (.json)</button>
       </Panel>
       <Panel cap="Restore Data Base">
         <p className="muted" style={{ marginTop: 0 }}>Replace all server data with a backup file made above.</p>

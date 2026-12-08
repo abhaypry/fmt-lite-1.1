@@ -1,5 +1,6 @@
 // FMT Lite 1.1 - report builders (maps to the original REPORTS menu).
 import { all, get } from './db.js';
+import { TRD } from './trades.js';
 
 const END = '9999-12-31';
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -21,7 +22,7 @@ export async function netOpenPosition(co, yr, excn, upto) {
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY ELSE 0 END) "selLots",
             SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY*d.TRN_RATE*c.Tradable_Lot ELSE 0 END) "buyVal",
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY*d.TRN_RATE*c.Tradable_Lot ELSE 0 END) "selVal"
-       FROM DTRN_DATA d
+       FROM ${TRD} d
        JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
@@ -36,7 +37,7 @@ export async function openPositions(co, yr, excn, upto) {
     `SELECT d.PT_CODE, m.MEM_NAME, d.CMD_CODE, d.CONT_NO, c.CONT_NAME, c.Tradable_Lot lot,
         SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY ELSE 0 END) "buyLots",
         SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY ELSE 0 END) "selLots"
-      FROM DTRN_DATA d
+      FROM ${TRD} d
       JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
       LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
@@ -245,7 +246,7 @@ export async function contractBook(co, yr, excn, upto, segment) {
   if (upto) { w.push('d.TRN_DATE<=?'); p.push(upto); }
   if (segment) { w.push('d.SEGMENT=?'); p.push(segment); }
   return (await all(`SELECT d.*, m.MEM_NAME, c.CONT_NAME, COALESCE(c.Tradable_Lot,1) lot
-       FROM DTRN_DATA d
+       FROM ${TRD} d
        LEFT JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE ${w.join(' AND ')} ORDER BY d.TRN_DATE, d.ID`, ...p))
@@ -262,7 +263,7 @@ export async function netClearing(co, yr, excn, upto) {
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY ELSE 0 END) "selLots",
             SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY*d.TRN_RATE ELSE 0 END) "buyRateQ",
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY*d.TRN_RATE ELSE 0 END) "selRateQ"
-       FROM DTRN_DATA d
+       FROM ${TRD} d
        JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
@@ -323,7 +324,7 @@ export async function turnover(co, yr, excn, upto) {
     `SELECT d.PT_CODE, MAX(m.MEM_NAME) "MEM_NAME",
             SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY*d.TRN_RATE*COALESCE(c.Tradable_Lot,1) ELSE 0 END) "buyTO",
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY*d.TRN_RATE*COALESCE(c.Tradable_Lot,1) ELSE 0 END) "selTO"
-       FROM DTRN_DATA d
+       FROM ${TRD} d
        JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE ${w.join(' AND ')}
@@ -352,13 +353,13 @@ export async function brokerageReport(co, yr, excn, upto) {
 export function equityList(co, yr, excn, upto) { return contractBook(co, yr, excn, upto, 'EQ'); }
 export function equityCurrent(co, yr, excn, upto) { return netClearing(co, yr, excn, upto); }
 
-// Brokerage Master report — clients with their type/interest settings.
+// Brokerage Master report — every client's brokerage detail (Client Master → Brokerage Detail).
 export function masterBrokerage(co) {
-  return all(`SELECT m.MEM_CODE, m.MEM_NAME, m.MEM_TYPE, m.REC_INT, m.PAY_INT,
-                     t.CT_NAME, t.BROK_RATE
+  return all(`SELECT m.MEM_CODE, m.MEM_NAME, c.MEM_DATE, c.EXCN_CODE, c.CMD_TYPE, c.CMD_CODE, c.COM_OPT, c.CAL_MTHD,
+                     c.COM_RATE, c.COM_PER, c.MIN_COM
                 FROM MEMB_MAST m
-                LEFT JOIN CLTY_MAST t ON t.CO_CODE=m.CO_CODE AND t.CT_CODE=m.MEM_TYPE
-               WHERE m.CO_CODE=? ORDER BY m.MEM_CODE`, co);
+                JOIN COMM_MAST c ON c.CO_CODE=m.CO_CODE AND c.MEM_CODE=m.MEM_CODE
+               WHERE m.CO_CODE=? ORDER BY m.MEM_CODE, c.MEM_DATE, c.SR_NO`, co);
 }
 
 // Trial Balance Difference — Dr vs Cr totals and the difference.
@@ -372,7 +373,7 @@ export async function trialDiff(co, yr) {
 export async function findMissing(co, yr) {
   const acctNoGroup = await all(`SELECT AC_CODE, AC_NAME FROM ACCT_MAST
      WHERE CO_CODE=? AND (GR_CODE IS NULL OR GR_CODE='' OR GR_CODE NOT IN (SELECT GR_CODE FROM BSGR_MAST WHERE CO_CODE=?))`, co, co);
-  const tradeNoClient = await all(`SELECT DISTINCT d.PT_CODE FROM DTRN_DATA d
+  const tradeNoClient = await all(`SELECT DISTINCT d.PT_CODE FROM ${TRD} d
      WHERE d.CO_CODE=? AND d.PT_CODE NOT IN (SELECT MEM_CODE FROM MEMB_MAST WHERE CO_CODE=?)`, co, co);
   const ledgerNoAcct = await all(`SELECT DISTINCT l.AC_CODE FROM LEDR_DATA l
      WHERE l.CO_CODE=? AND l.AC_CODE IS NOT NULL AND l.AC_CODE<>''

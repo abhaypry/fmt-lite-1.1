@@ -31,11 +31,11 @@ export const MENU: MenuNode[] = [
   { label: 'TRANSACTION', children: [
     { label: 'Rate Register', view: 'rates' },
     { label: 'Future Transaction', children: [
-      { label: 'Client Transaction', view: 'trades' },
-      { label: 'Exchange Transaction', view: 'trades' },
-      { label: 'Cut Transaction', view: 'posaction:C' },
-      { label: 'Delivery Transaction', view: 'posaction:D' },
-      { label: 'Opening Transaction', view: 'opening' },
+      { label: 'Client Transaction', view: 'future:1320' },
+      { label: 'Exchange Transaction', view: 'future:1330' },
+      { label: 'Cut Transaction', view: 'future:1340' },
+      { label: 'Delivery Transaction', view: 'future:1380' },
+      { label: 'Opening Transaction', view: 'future:1350' },
       { label: 'Limit Transaction', view: 'options:COPT' },
     ]},
     { label: 'Stock Option Transaction', children: [
@@ -44,8 +44,8 @@ export const MENU: MenuNode[] = [
     ]},
     { label: 'Commodity Option Entry', view: 'options:COPT' },
     { label: 'Equity Transaction', children: [
-      { label: 'Equity Client Transaction', view: 'trades' },
-      { label: 'Equity Exchange Transaction', view: 'trades' },
+      { label: 'Equity Client Transaction', view: 'future:2020' },
+      { label: 'Equity Exchange Transaction', view: 'future:2030' },
       { label: 'Equity Demat Transaction', view: 'demat' },
     ]},
     { label: 'Accounts Transaction', children: [
@@ -199,21 +199,21 @@ export interface ToolBtn { label: string; view?: string; items?: MenuNode[]; exi
 export const TOOLBAR1: ToolBtn[] = [
   { label: 'ClientMaster', view: 'm:MEMB_MAST' },
   { label: 'FutureTran', items: [
-    { label: 'Client Transaction', view: 'trades' },
-    { label: 'Exchange Transaction', view: 'trades' },
-    { label: 'Cut Transaction', view: 'posaction:C' },
-    { label: 'Delivery Transaction', view: 'posaction:D' },
-    { label: 'Opening Transaction', view: 'opening' },
+    { label: 'Client Transaction', view: 'future:1320' },
+    { label: 'Exchange Transaction', view: 'future:1330' },
+    { label: 'Cut Transaction', view: 'future:1340' },
+    { label: 'Delivery Transaction', view: 'future:1380' },
+    { label: 'Opening Transaction', view: 'future:1350' },
   ]},
   { label: 'OptionTran', items: [
     { label: 'Stock Option Transaction', view: 'options:SOPT' },
     { label: 'Commodity Option Entry', view: 'options:COPT' },
   ]},
   { label: 'EquityTran', items: [
-    { label: 'Equity Client Transaction', view: 'trades' },
+    { label: 'Equity Client Transaction', view: 'future:2020' },
     { label: 'Equity Demat Transaction', view: 'demat' },
   ]},
-  { label: 'Account', view: 'voucher:0300' },
+  { label: 'Account', view: 'voucher:0325' },
   { label: 'Settlement', items: [
     { label: 'Close Settlement', view: 'settle' },
     { label: 'Roll Back Settlement', view: 'settle' },

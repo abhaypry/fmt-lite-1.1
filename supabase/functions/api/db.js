@@ -29,6 +29,8 @@ export const pool = new pg.Pool({
 // lower-case column -> original spelling, per table
 const CANON = {};
 for (const [t, cols] of Object.entries(SCHEMA)) CANON[t] = new Map(cols.map((c) => [c.toLowerCase(), c]));
+// the trade names readers use on SLIP_DATA (see TRD in trades.js: MEMB_NO AS pt_code, ...)
+const LEGACY = CANON.dtrn_data || new Map();
 // table oid -> lower-case table name (loaded once)
 let oidNames = null;
 async function tableNames() {
@@ -44,7 +46,7 @@ async function canonRows(result) {
   const names = await tableNames();
   const keys = result.fields.map((f) => {
     const m = f.tableID ? CANON[names.get(f.tableID)] : null;
-    return (m && m.get(f.name)) || f.name;
+    return (m && m.get(f.name)) || LEGACY.get(f.name) || f.name;
   });
   if (keys.every((k, i) => k === result.fields[i].name)) return result.rows;
   return result.rows.map((row) => {
@@ -111,5 +113,5 @@ export async function columns(table) {
 
 export const TABLES = ['USER_MAST', 'COMP_PARM', 'YEAR_MAST', 'EXCN_MAST', 'BSGR_MAST', 'CMDT_MAST', 'CONT_MAST',
   'ACCT_MAST', 'ACCT_OPBL', 'MEMB_MAST', 'MEMB_OPBL', 'STAX_MAST', 'STAX_DETL', 'DYBK_PARM', 'SETL_PARM', 'COMP_REMK',
-  'RATE_DATA', 'DTRN_DATA', 'BILL_DETL', 'LEDR_DATA', 'OPTN_DATA', 'MRGN_DATA', 'EQSC_MAST', 'DMAT_DATA', 'LEDR_PARM',
-  'CLTY_MAST', 'UTID_MAST', 'INST_MAST', 'BANK_DATA'];
+  'RATE_DATA', 'DTRN_DATA', 'SLIP_DATA', 'BILL_DETL', 'LEDR_DATA', 'OPTN_DATA', 'MRGN_DATA', 'EQSC_MAST', 'DMAT_DATA', 'LEDR_PARM',
+  'CLTY_MAST', 'UTID_MAST', 'INST_MAST', 'BANK_DATA', 'COMM_MAST'];

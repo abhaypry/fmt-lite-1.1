@@ -71,7 +71,8 @@ export function provisionCompany(CO, opts = {}, { demo = false } = {}) {
     for (const d of dyb) await run(`INSERT INTO DYBK_PARM (CO_CODE,YR_CODE,DB_CODE,DB_NAME,DB_SORT,ERP_MODL) VALUES (?,?,?,?,?,?)`, CO, YR, ...d);
 
     // Standard reference masters (client types, instrument types, ledger/settlement params)
-    for (const [c, n, r] of [['C', 'Client (Retail)', 0.03], ['H', 'HNI / Large Client', 0.02], ['P', 'Proprietary', 0.01], ['S', 'Sub-Broker', 0.025]])
+    // client types as in FMT Pro (PARM_PARM MTYP)
+    for (const [c, n, r] of [['01', 'EXCHANGES', 0], ['11', 'CLIENT AND BROKER', 0], ['12', 'OTHER CLIENT', 0]])
       await run(`INSERT INTO CLTY_MAST (CO_CODE,CT_CODE,CT_NAME,BROK_RATE,REMARK) VALUES (?,?,?,?,'')`, CO, c, n, r);
     for (const [ex, c, n] of [['MCX', 'FUTCOM', 'Commodity Future'], ['MCX', 'OPTFUT', 'Options on Commodity Future'],
       ['NSEFO', 'FUTIDX', 'Index Future'], ['NSEFO', 'FUTSTK', 'Stock Future'], ['NSEFO', 'OPTIDX', 'Index Option'], ['NSEEQ', 'EQ', 'Equity Cash']])
@@ -88,16 +89,24 @@ export function provisionCompany(CO, opts = {}, { demo = false } = {}) {
       // balanced opening capital (demo only)
       await run(`INSERT INTO ACCT_OPBL (CO_CODE,YR_CODE,AC_CODE,OP_BAL,OP_SIGN) VALUES (?,?,?,?,?)`, CO, YR, '110001', 500000, 'D');
       await run(`INSERT INTO ACCT_OPBL (CO_CODE,YR_CODE,AC_CODE,OP_BAL,OP_SIGN) VALUES (?,?,?,?,?)`, CO, YR, '310001', 500000, 'C');
-      for (const m of [['C0001', 'Rajesh Traders', 'RAJESH', 'C', '2000'], ['C0002', 'Priya Investments', 'PRIYA', 'C', '2000'],
-        ['C0003', 'Amit Commodities', 'AMIT', 'C', '2000'], ['S0001', 'Partner Sub-Broker A', 'SUBBRK', 'S', '2000']])
-        await run(`INSERT INTO MEMB_MAST (CO_CODE,MEM_CODE,MEM_NAME,SORT_NAME,MEM_TYPE,AC_CODE) VALUES (?,?,?,?,?,?)`, CO, ...m);
-      for (const c of [['MCX', 'GOLD', 'Gold', 'BULLION', 100, 1], ['MCX', 'SILVER', 'Silver', 'BULLION', 30, 1],
-        ['MCX', 'CRUDEOIL', 'Crude Oil', 'ENERGY', 100, 1], ['NSEFO', 'NIFTY', 'Nifty 50', 'INDEX', 50, 1], ['NSEFO', 'BANKNIFTY', 'Bank Nifty', 'INDEX', 15, 1]])
-        await run(`INSERT INTO CMDT_MAST (CO_CODE,EXCN_CODE,CMD_CODE,CMD_NAME,CMD_GROP,LOT_SIZE,RAT_UNIT) VALUES (?,?,?,?,?,?,?)`, CO, ...c);
-      for (const c of [['MCX', 'GOLD', 'GOLD25FEB', 'Gold Feb 2025', '2025-02-05', 72000, 100],
-        ['MCX', 'SILVER', 'SILVER25MAR', 'Silver Mar 2025', '2025-03-05', 86000, 30],
-        ['NSEFO', 'NIFTY', 'NIFTY25JAN', 'Nifty Jan 2025', '2025-01-30', 23500, 50]])
-        await run(`INSERT INTO CONT_MAST (CO_CODE,EXCN_CODE,CMD_TYPE,CMD_CODE,CONT_NO,CONT_NAME,Expiry_Date,Base_Price,Tradable_Lot) VALUES (?,?,'FUT',?,?,?,?,?,?)`, CO, ...c);
+      for (const m of [['C0001', 'Rajesh Traders', 'RAJESH', '11', '2000'], ['C0002', 'Priya Investments', 'PRIYA', '11', '2000'],
+        ['C0003', 'Amit Commodities', 'AMIT', '11', '2000'], ['S0001', 'Partner Sub-Broker A', 'SUBBRK', '11', '2000']])
+        await run(`INSERT INTO MEMB_MAST (CO_CODE,MEM_CODE,MEM_NAME,SORT_NAME,MEM_TYPE,AC_CODE,MEM_DATE) VALUES (?,?,?,?,?,?,?)`, CO, ...m, opdt);
+      // brokerage detail: per lot on MCX, per lakh of turnover on NSE F&O
+      for (const m of ['C0001', 'C0002', 'C0003']) {
+        await run(`INSERT INTO COMM_MAST (CO_CODE,MEM_CODE,MEM_DATE,SR_NO,EXCN_CODE,CMD_TYPE,CMD_CODE,COM_OPT,CAL_MTHD,COM_RATE,COM_PER,MIN_COM)
+          VALUES (?,?,?,1,'MCX','','','T','Q',100,1,0)`, CO, m, opdt);
+        await run(`INSERT INTO COMM_MAST (CO_CODE,MEM_CODE,MEM_DATE,SR_NO,EXCN_CODE,CMD_TYPE,CMD_CODE,COM_OPT,CAL_MTHD,COM_RATE,COM_PER,MIN_COM)
+          VALUES (?,?,?,2,'NSEFO','','','T','P',30,100000,0)`, CO, m, opdt);
+      }
+      // instrument types are INST_MAST codes, as in FMT Pro (FUTCOM, FUTIDX ...)
+      for (const c of [['MCX', 'FUTCOM', 'GOLD', 'Gold', 'BULLION', 100, 1], ['MCX', 'FUTCOM', 'SILVER', 'Silver', 'BULLION', 30, 1],
+        ['MCX', 'FUTCOM', 'CRUDEOIL', 'Crude Oil', 'ENERGY', 100, 1], ['NSEFO', 'FUTIDX', 'NIFTY', 'Nifty 50', 'INDEX', 50, 1], ['NSEFO', 'FUTIDX', 'BANKNIFTY', 'Bank Nifty', 'INDEX', 15, 1]])
+        await run(`INSERT INTO CMDT_MAST (CO_CODE,EXCN_CODE,CMD_TYPE,CMD_CODE,CMD_NAME,CMD_GROP,LOT_SIZE,RAT_UNIT) VALUES (?,?,?,?,?,?,?,?)`, CO, ...c);
+      for (const c of [['MCX', 'FUTCOM', 'GOLD', 'GOLD25FEB', 'Gold Feb 2025', '2025-02-05', 72000, 100],
+        ['MCX', 'FUTCOM', 'SILVER', 'SILVER25MAR', 'Silver Mar 2025', '2025-03-05', 86000, 30],
+        ['NSEFO', 'FUTIDX', 'NIFTY', 'NIFTY25JAN', 'Nifty Jan 2025', '2025-01-30', 23500, 50]])
+        await run(`INSERT INTO CONT_MAST (CO_CODE,EXCN_CODE,CMD_TYPE,CMD_CODE,CONT_NO,CONT_NAME,Expiry_Date,Base_Price,Tradable_Lot) VALUES (?,?,?,?,?,?,?,?,?)`, CO, ...c);
       for (const s of [['RELIANCE', 'Reliance Industries Ltd', 'INE002A01018'], ['TCS', 'Tata Consultancy Services', 'INE467B01029'],
         ['INFY', 'Infosys Ltd', 'INE009A01021'], ['HDFCBANK', 'HDFC Bank Ltd', 'INE040A01034']])
         await run(`INSERT INTO EQSC_MAST (CO_CODE,SC_CODE,SC_NAME,ISIN,EXCN_CODE) VALUES (?,?,?,?, 'NSEEQ')`, CO, ...s);

@@ -38,6 +38,10 @@ export const api = {
   delMaster: (t: string, keys: Record<string, string>) =>
     req('DELETE', `/api/master/${t}?` + new URLSearchParams(keys)),
 
+  clientBrok: (co: string, mem: string) => req('GET', '/api/clientbrok?' + new URLSearchParams({ co, mem })),
+  saveClientBrok: (b: { co: string; mem: string; date: string; rows: any[] }) => req('POST', '/api/clientbrok', b),
+  delClientBrok: (co: string, mem: string, date: string) => req('DELETE', '/api/clientbrok?' + new URLSearchParams({ co, mem, date })),
+
   rates: (q: Record<string, string>) => req('GET', '/api/rates?' + new URLSearchParams(q)),
   saveRate: (r: any) => req('POST', '/api/rates', r),
   delRate: (id: number) => req('DELETE', `/api/rates/${id}`),
@@ -46,8 +50,12 @@ export const api = {
   closePosition: (b: any) => req('POST', '/api/positions/close', b),
 
   trades: (q: Record<string, string>) => req('GET', '/api/trades?' + new URLSearchParams(q)),
-  saveTrade: (t: any) => req('POST', '/api/trades', t),
-  delTrade: (id: number) => req('DELETE', `/api/trades/${id}`),
+  daybooks: (co: string, yr: string, base: string) => req('GET', '/api/daybooks?' + new URLSearchParams({ co, yr, base })),
+  // one day of a day book, kept in SLIP_DATA as FMT Pro does
+  slipDay: (q: Record<string, string>) => req('GET', '/api/slipday?' + new URLSearchParams(q)),
+  saveSlipDay: (b: any) => req('POST', '/api/slipday', b),
+  delSlipDay: (q: Record<string, string>) => req('DELETE', '/api/slipday?' + new URLSearchParams(q)),
+  brokClients: (co: string, excn: string) => req('GET', '/api/brokclients?' + new URLSearchParams({ co, excn })),
 
   options: (q: Record<string, string>) => req('GET', '/api/options?' + new URLSearchParams(q)),
   saveOption: (o: any) => req('POST', '/api/options', o),

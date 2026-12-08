@@ -5,6 +5,7 @@ import express from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { all, get, run, tx, columns, env, TABLES } from './db.js';
+import * as T from './trades.js';
 import { provisionCompany } from './provision.js';
 import { runSettlement, rollback, settleOptions, rollbackOptions } from './settlement.js';
 import * as R from './reports.js';
@@ -168,6 +169,36 @@ app.delete('/api/master/:table', h(async (req, res) => {
   if (!t) return err(res, 'Unknown master');
   const keys = MASTERS[t];
   await run(`DELETE FROM ${t} WHERE ${keys.map((k) => `${k}=?`).join(' AND ')}`, ...keys.map((k) => req.query[k]));
+  if (t === 'MEMB_MAST') await run(`DELETE FROM COMM_MAST WHERE CO_CODE=? AND MEM_CODE=?`, req.query.CO_CODE, req.query.MEM_CODE);
+  ok(res, { deleted: true });
+}));
+
+// ---------- client brokerage detail (FMT Pro COMM_MAST) --------------------
+// All dates of one client, rows ordered by date then SR_NO.
+app.get('/api/clientbrok', h(async (req, res) => {
+  const { co, mem } = req.query;
+  ok(res, await all(`SELECT * FROM COMM_MAST WHERE CO_CODE=? AND MEM_CODE=? ORDER BY MEM_DATE, SR_NO`, co, mem));
+}));
+// Replace the rows of one client + date.
+app.post('/api/clientbrok', h(async (req, res) => {
+  const { co, mem, date, rows } = req.body || {};
+  if (!co || !mem || !date) return err(res, 'Client and date are required');
+  const n = (v) => (v === '' || v == null || Number.isNaN(+v) ? 0 : +v);
+  await tx(async () => {
+    await run(`DELETE FROM COMM_MAST WHERE CO_CODE=? AND MEM_CODE=? AND MEM_DATE=?`, co, mem, date);
+    let sr = 0;
+    for (const r of rows || []) {
+      if (!r.EXCN_CODE) continue;
+      await run(`INSERT INTO COMM_MAST (CO_CODE,MEM_CODE,MEM_DATE,SR_NO,EXCN_CODE,CMD_TYPE,CMD_CODE,COM_OPT,CAL_MTHD,COM_RATE,COM_PER,MIN_COM)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, co, mem, date, ++sr, r.EXCN_CODE, r.CMD_TYPE || '', r.CMD_CODE || '',
+        r.COM_OPT || 'T', r.CAL_MTHD || 'P', n(r.COM_RATE), n(r.COM_PER), n(r.MIN_COM));
+    }
+  });
+  ok(res, { saved: true });
+}));
+app.delete('/api/clientbrok', h(async (req, res) => {
+  const { co, mem, date } = req.query;
+  await run(`DELETE FROM COMM_MAST WHERE CO_CODE=? AND MEM_CODE=? AND MEM_DATE=?`, co, mem, date);
   ok(res, { deleted: true });
 }));
 
@@ -193,35 +224,60 @@ app.post('/api/rates', h(async (req, res) => {
 }));
 app.delete('/api/rates/:id', h(async (req, res) => { await run(`DELETE FROM RATE_DATA WHERE ID=?`, +req.params.id); ok(res, {}); }));
 
-// ---------- transactions (DTRN_DATA) --------------------------------------
+// ---------- transactions (SLIP_DATA, see trades.js) --------------------------------------
+// Day books of one transaction kind, one per exchange, as in FMT Pro (base 1320 → 1321 NCDEX,
+// 1322 MCX, 1325 NSE ...). Missing ones are created from the Exchange Master on first use.
+const TRN_BOOKS = { 1320: 'CLIENT TRANSACTION', 1330: 'EXCHANGE TRANSACTION', 1340: 'CUT OFF TRANSACTION',
+  1350: 'OPENING TRANSACTION', 1380: 'DELIVERY TRANSACTION', 2020: 'EQUITY CLIENT TRANSACTION', 2030: 'EQUITY EXCHANGE TRANSACTION' };
+const EX_DIGIT = { NCDEX: 1, MCX: 2, NSE: 5, NSEFO: 5, NSEEQ: 5 };   // FMT Pro's numbering
+app.get('/api/daybooks', h(async (req, res) => {
+  const { co, yr } = req.query;
+  const base = +req.query.base;
+  if (!TRN_BOOKS[base]) return err(res, 'Unknown day book kind');
+  const range = [String(base + 1), String(base + 9)];
+  const have = () => all(`SELECT DB_CODE, DB_NAME, EXCN_CODE FROM DYBK_PARM
+    WHERE CO_CODE=? AND YR_CODE=? AND DB_CODE BETWEEN ? AND ? AND COALESCE(EXCN_CODE,'')<>'' ORDER BY DB_CODE`, co, yr, ...range);
+  const books = await have();
+  // futures day books → futures exchanges; equity day books (20xx) → equity cash exchanges
+  const isEq = `(EXCN_CODE LIKE '%EQ' OR UPPER(COALESCE(EXCN_NAME,'')) LIKE '%EQUITY%')`;
+  const exch = await all(`SELECT EXCN_CODE FROM EXCN_MAST WHERE CO_CODE=? AND ${base >= 2000 ? '' : 'NOT '}${isEq} ORDER BY EXCN_CODE`, co);
+  // FMT Pro keeps Delivery day books for commodity exchanges only (1381 NCDEX, 1382 MCX)
+  const noDel = (x) => base === 1380 && /^(NSE|BSE)/i.test(x.EXCN_CODE || '');
+  const missing = exch.filter((x) => !noDel(x) && !books.some((b) => b.EXCN_CODE === x.EXCN_CODE));
+  if (missing.length) {
+    const used = new Set((await all(`SELECT DB_CODE FROM DYBK_PARM WHERE CO_CODE=? AND YR_CODE=? AND DB_CODE BETWEEN ? AND ?`,
+      co, yr, ...range)).map((r) => +r.DB_CODE - base));
+    await tx(async () => {
+      for (const { EXCN_CODE: ex } of missing) {
+        let d = EX_DIGIT[ex];
+        if (!d || used.has(d)) d = [3, 4, 6, 7, 8, 9, 1, 2, 5].find((n) => !used.has(n));
+        if (!d) break;
+        used.add(d);
+        await run(`INSERT INTO DYBK_PARM (CO_CODE,YR_CODE,DB_CODE,DB_NAME,DB_SORT,ERP_MODL,EXCN_CODE) VALUES (?,?,?,?,?,?,?)`,
+          co, yr, String(base + d), `${ex} ${TRN_BOOKS[base]}`, '1', 'FT', ex);
+      }
+    });
+  }
+  ok(res, (missing.length ? await have() : books).filter((b) => !noDel(b)));
+}));
+
 app.get('/api/trades', h(async (req, res) => {
-  const { co, yr, excn, type } = req.query;
+  const { co, yr, excn, type, db } = req.query;
   const w = ['d.CO_CODE=?', 'd.YR_CODE=?'], p = [co, yr];
   if (excn) { w.push('d.EXCN_CODE=?'); p.push(excn); }
+  if (db) { w.push('(d.DB_CODE=? OR d.DB_CODE=?)'); p.push(db, String(Math.floor(+db / 10) * 10)); }
   if (type === 'O') w.push("d.TRN_TYPE='O'");
   else if (type === 'T') w.push("d.TRN_TYPE IN ('R','D','C')");   // market trades only
-  ok(res, await all(`SELECT d.*, m.MEM_NAME, c.CONT_NAME FROM DTRN_DATA d
+  ok(res, await all(`SELECT d.*, m.MEM_NAME, c.CONT_NAME FROM ${T.TRD} d
     LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
     LEFT JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
     WHERE ${w.join(' AND ')} ORDER BY d.TRN_DATE DESC, d.ID DESC`, ...p));
 }));
-app.post('/api/trades', h(async (req, res) => {
-  const b = req.body || {};
-  if (b.ID) {
-    await run(`UPDATE DTRN_DATA SET EXCN_CODE=?,TRN_DATE=?,CMD_CODE=?,CONT_NO=?,PT_CODE=?,TRN_SIGN=?,TRN_QTY=?,TRN_RATE=?,TRN_TYPE=?,STL_DATE=?,TRN_NO=? WHERE ID=? AND MOVED<>'Y'`,
-      b.EXCN_CODE, b.TRN_DATE, b.CMD_CODE, b.CONT_NO, b.PT_CODE, b.TRN_SIGN, num(b.TRN_QTY), num(b.TRN_RATE), b.TRN_TYPE || 'R', b.STL_DATE, b.TRN_NO, b.ID);
-  } else {
-    await run(`INSERT INTO DTRN_DATA (CO_CODE,YR_CODE,DB_CODE,EXCN_CODE,TRN_DATE,CMD_CODE,CONT_NO,PT_CODE,TRN_SIGN,TRN_QTY,TRN_RATE,TRN_TYPE,STL_DATE,TRN_NO,SEGMENT)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, b.CO_CODE, b.YR_CODE, b.DB_CODE || '1320', b.EXCN_CODE, b.TRN_DATE,
-      b.CMD_CODE, b.CONT_NO, b.PT_CODE, b.TRN_SIGN, num(b.TRN_QTY), num(b.TRN_RATE), b.TRN_TYPE || 'R', b.STL_DATE, b.TRN_NO, b.SEGMENT || 'FUT');
-  }
-  ok(res, { saved: true });
-}));
-app.delete('/api/trades/:id', h(async (req, res) => {
-  const t = await get(`SELECT MOVED FROM DTRN_DATA WHERE ID=?`, +req.params.id);
-  if (t && t.MOVED === 'Y') return err(res, 'Trade is settled; roll back settlement first');
-  await run(`DELETE FROM DTRN_DATA WHERE ID=?`, +req.params.id); ok(res, {});
-}));
+// Daily Transaction (FMT Pro): one day of one day book is loaded, edited and saved as a whole.
+app.get('/api/slipday', h(async (req, res) => ok(res, await T.loadDay(req.query))));
+app.post('/api/slipday', h(async (req, res) => ok(res, await T.saveDay({ ...(req.body || {}), user: req.userCode }))));
+app.delete('/api/slipday', h(async (req, res) => ok(res, await T.deleteDay(req.query))));
+app.get('/api/brokclients', h(async (req, res) => ok(res, await T.clientsWithBrokerage(req.query.co, req.query.excn))));
 
 // ---------- option / limit transactions (OPTN_DATA) ------------------------
 app.get('/api/options', h(async (req, res) => {
@@ -355,18 +411,27 @@ app.post('/api/positions/close', h(async (req, res) => {
   if (!cont || !pt || !qty || rate == null || !['C', 'D'].includes(type))
     return err(res, 'contract, client, qty, rate and type (C/D) required');
   const pos = await get(`SELECT
-      SUM(CASE WHEN TRN_SIGN='B' THEN TRN_QTY ELSE 0 END) -
-      SUM(CASE WHEN TRN_SIGN='S' THEN TRN_QTY ELSE 0 END) net
-    FROM DTRN_DATA WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND PT_CODE=? AND CONT_NO=? AND TRN_DATE<=? AND MOVED<>'Y'`,
+      SUM(CASE WHEN BUY_SELL='B' THEN SL_QTY ELSE 0 END) -
+      SUM(CASE WHEN BUY_SELL='S' THEN SL_QTY ELSE 0 END) net
+    FROM SLIP_DATA WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND MEMB_NO=? AND CONT_NO=? AND SLIP_DT<=? AND MOVED<>'Y'`,
     co, yr, excn, pt, cont, date || '9999-12-31');
   const net = pos?.net || 0;
   if (net === 0) return err(res, 'No open position for this client/contract');
   const q = Math.min(Math.abs(+qty), Math.abs(net));
   const offSign = net > 0 ? 'S' : 'B';   // long -> sell to close; short -> buy to close
-  await run(`INSERT INTO DTRN_DATA (CO_CODE,YR_CODE,DB_CODE,EXCN_CODE,TRN_DATE,CMD_CODE,CONT_NO,PT_CODE,TRN_SIGN,TRN_QTY,TRN_RATE,TRN_TYPE,STL_DATE,TRN_NO,SEGMENT)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'FUT')`,
-    co, yr, type === 'C' ? '1340' : '1380', excn, date, cmd, cont, pt, offSign, q, +rate, type,
-    date, (type === 'C' ? 'CUT' : 'DEL'));
+  // the exchange's own Cut (134x) / Delivery (138x) day book, as FMT Pro
+  const base = type === 'C' ? 1340 : 1380;
+  const book = await get(`SELECT DB_CODE FROM DYBK_PARM WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND DB_CODE BETWEEN ? AND ? ORDER BY DB_CODE LIMIT 1`,
+    co, yr, excn, String(base + 1), String(base + 9));
+  const db = book?.DB_CODE || String(base);
+  const c = (await get(`SELECT CMD_TYPE, Tradable_Lot FROM CONT_MAST WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=?`, co, excn, cont)) || {};
+  const sr = ((await get(`SELECT MAX(SR_NO) m FROM SLIP_DATA WHERE CO_CODE=? AND YR_CODE=? AND DB_CODE=? AND EXCN_CODE=? AND SLIP_DT=?`,
+    co, yr, db, excn, date))?.m || 0) + 1;
+  await run(`INSERT INTO SLIP_DATA (CO_CODE,YR_CODE,DB_CODE,EXCN_CODE,CMD_TYPE,CMD_CODE,CONT_NO,SLIP_DT,STL_DATE,SR_NO,TRN_NO,BUY_SELL,MEMB_NO,
+      SL_QTY,SL_RATE,BUY_RATE,SIR_AMT,LOT_SIZE,SLIP_TYPE,MOVED,SEGMENT,ADD_USID,ADD_DATE)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'N','FUT',?,?)`,
+    co, yr, db, excn, c.CMD_TYPE || null, cmd, cont, date, date, sr, String(sr), offSign, pt, q, +rate, +rate, q * +rate,
+    c.Tradable_Lot || 1, type, req.userCode, new Date().toISOString().replace('T', ' ').slice(0, 19));
   ok(res, { closed: q, side: offSign, remaining: net > 0 ? net - q : net + q, type });
 }));
 
@@ -506,8 +571,8 @@ app.get('/api/stats', h(async (req, res) => {
       (SELECT COUNT(*) FROM MEMB_MAST WHERE CO_CODE=?) clients,
       (SELECT COUNT(*) FROM ACCT_MAST WHERE CO_CODE=?) accounts,
       (SELECT COUNT(*) FROM CONT_MAST WHERE CO_CODE=?) contracts,
-      (SELECT COUNT(*) FROM DTRN_DATA WHERE CO_CODE=? AND YR_CODE=?) trades,
-      (SELECT COUNT(*) FROM DTRN_DATA WHERE CO_CODE=? AND YR_CODE=? AND MOVED<>'Y') "openTrades",
+      (SELECT COUNT(*) FROM SLIP_DATA WHERE CO_CODE=? AND YR_CODE=?) trades,
+      (SELECT COUNT(*) FROM SLIP_DATA WHERE CO_CODE=? AND YR_CODE=? AND MOVED<>'Y') "openTrades",
       (SELECT COUNT(*) FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=?) bills`, co, co, co, co, yr, co, yr, co, yr);
   ok(res, { ...s, dbFile: 'Supabase Postgres' });
 }));
@@ -584,7 +649,7 @@ app.post('/api/util/:action', h(async (req, res) => {
       const scope = req.body.scope;
       await tx(async () => {
         if (scope === 'transaction' || scope === 'all') {
-          for (const t of ['DTRN_DATA', 'OPTN_DATA', 'DMAT_DATA', 'BILL_DETL', 'RATE_DATA', 'MRGN_DATA'])
+          for (const t of ['SLIP_DATA', 'DTRN_DATA', 'OPTN_DATA', 'DMAT_DATA', 'BILL_DETL', 'RATE_DATA', 'MRGN_DATA'])
             await run(`DELETE FROM ${t} WHERE CO_CODE=? AND YR_CODE=?`, co, yr);
           await run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC IN ('SETTLEMENT','OPTION','MARGININT')`, co, yr);
         }

@@ -1,6 +1,7 @@
 // Shared building blocks that reproduce FMT Pro's screen language
 // (title strip, code + F2 lookup, Save/Cancel/Delete/eXit bar, Help List,
 // Name/Value grid, report parameter grid, print-preview viewer) with a modern skin.
+import { Icon } from './Icons';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export const money = (n: any) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -40,6 +41,48 @@ export function useAltKeys(map: Record<string, (() => void) | undefined | false>
   }, []);
 }
 
+/* ---- Enter = next field (Shift+Enter = previous), like FMT Pro / Excel ----
+   Put on a container's onKeyDown. A field's own Enter handler wins if it calls
+   preventDefault (e.g. "save the row"). After the last field the cursor goes to
+   the window's primary (Save / OK) button. */
+const FIELD = 'input:not([type=hidden]):not([type=button]):not([type=submit]), select, textarea';
+function usable(el: HTMLElement) {
+  const i = el as HTMLInputElement;
+  return !i.disabled && !i.readOnly && el.tabIndex >= 0 && el.offsetParent !== null;
+}
+export function enterToNext(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+  const t = e.target as HTMLElement;
+  if (!t.matches?.(FIELD) || t.tagName === 'TEXTAREA') return;
+  const root = (t.closest('.overlay, .mdi-window') as HTMLElement) || e.currentTarget;
+  const fields = Array.from(root.querySelectorAll<HTMLElement>(FIELD)).filter(usable);
+  const i = fields.indexOf(t);
+  if (i < 0) return;
+  e.preventDefault();
+  const next = e.shiftKey ? fields[i - 1] : fields[i + 1];
+  if (next) {
+    next.focus();
+    if (next instanceof HTMLInputElement && /^(text|search|tel|email|url|)$/.test(next.type)) next.select();
+  } else if (!e.shiftKey) {
+    const btns = Array.from(root.querySelectorAll<HTMLButtonElement>('.btnbar button')).filter(b => !b.disabled && b.offsetParent !== null);
+    (btns.find(b => b.classList.contains('primary')) || btns[0])?.focus();
+  }
+}
+
+/** Move the cursor to the field after (or before) el, as Enter does. */
+export function focusNext(el: HTMLElement | null, back = false) {
+  if (!el) return;
+  const root = (el.closest('.mdi-window, .overlay') as HTMLElement) || document.body;
+  const fields = Array.from(root.querySelectorAll<HTMLElement>(FIELD)).filter(usable);
+  const i = fields.indexOf(el);
+  const next = fields[i + (back ? -1 : 1)];
+  if (next) { next.focus(); if (next instanceof HTMLInputElement && /^(text|search|tel|email|url|)$/.test(next.type)) next.select(); }
+  else if (!back) {
+    const btns = Array.from(root.querySelectorAll<HTMLButtonElement>('.btnbar button')).filter(b => !b.disabled && b.offsetParent !== null);
+    (btns.find(b => b.classList.contains('primary')) || btns[0])?.focus();
+  }
+}
+
 /* ---- window frame ---- */
 export function Win({ title, db, sub, size, children }: { title: string; db?: boolean; sub?: ReactNode; size?: 'wide' | 'narrow'; children: ReactNode }) {
   return (
@@ -61,18 +104,49 @@ export function BtnBar({ btns, note, center }: { btns: Btn[]; note?: ReactNode; 
   btns.forEach(b => { const k = akKey(b.t); if (k) map[k] = !b.disabled && b.on; });
   useAltKeys(map);
   return (
-    <div className={'btnbar' + (center ? ' center' : '')}>
+    <div className={'btnbar' + (center ? ' center' : '')} onKeyDown={btnKeys}>
       {note && <div className="note">{note}</div>}
       {btns.map(b => <button key={b.t} disabled={b.disabled} className={b.primary ? 'primary' : b.danger ? 'danger' : ''} onClick={b.on}><AK t={b.t} /></button>)}
     </div>
   );
 }
+/* In the button bar, as in FMT Pro: ← → (↑ ↓) move between the buttons, Enter presses one,
+   Shift+Enter goes back to the last field of the window. */
+function btnKeys(e: React.KeyboardEvent<HTMLDivElement>) {
+  const t = e.target as HTMLElement;
+  if (t.tagName !== 'BUTTON') return;
+  const btns = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button')).filter(b => !b.disabled);
+  const i = btns.indexOf(t as HTMLButtonElement);
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length]?.focus(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length]?.focus(); }
+  else if (e.key === 'Enter' && e.shiftKey) {
+    e.preventDefault();
+    const root = t.closest('.overlay, .mdi-window') || document;
+    const fields = Array.from(root.querySelectorAll<HTMLElement>(FIELD)).filter(usable);
+    fields[fields.length - 1]?.focus();
+  }
+}
+/** After Save: put the cursor back where entry continues — the first cell of a grid's
+    entry row (FMT Pro's next line), else the first field of the window. */
+function refocus(root: Element | null) {
+  if (!root) return;
+  setTimeout(() => {
+    const row = root.querySelector('tr.newrow');
+    const fields = Array.from((row || root).querySelectorAll<HTMLElement>(FIELD)).filter(usable);
+    fields[0]?.focus();
+  }, 0);
+}
 /* Standard FMT bar: Save / Cancel / Delete / eXit */
 export function CmdBar({ onSave, onCancel, onDelete, canSave = true, canDelete = false, note }:
-  { onSave?: () => void; onCancel?: () => void; onDelete?: () => void; canSave?: boolean; canDelete?: boolean; note?: ReactNode }) {
+  { onSave?: () => void | Promise<unknown>; onCancel?: () => void; onDelete?: () => void; canSave?: boolean; canDelete?: boolean; note?: ReactNode }) {
   const { close } = useWin();
+  const save = onSave && (async () => {
+    const root = document.activeElement?.closest('.overlay, .mdi-window') || null;
+    await onSave();
+    refocus(root);
+  });
   return <BtnBar note={note} btns={[
-    { t: '&Save', on: onSave, disabled: !onSave || !canSave, primary: true },
+    { t: '&Save', on: save, disabled: !onSave || !canSave, primary: true },
     { t: '&Cancel', on: onCancel, disabled: !onCancel },
     { t: '&Delete', on: onDelete, disabled: !onDelete || !canDelete, danger: true },
     { t: 'e&Xit', on: close },
@@ -81,9 +155,9 @@ export function CmdBar({ onSave, onCancel, onDelete, canSave = true, canDelete =
 
 /* ---- Help List (the F2 picker) ---- */
 export interface HelpCol { k: string; t: string; w?: number; num?: boolean }
-export function HelpList({ title = 'Help List', cols, rows, onPick, onClose }:
-  { title?: string; cols: HelpCol[]; rows: any[]; onPick: (r: any) => void; onClose: () => void }) {
-  const [q, setQ] = useState('');
+export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, initial = '' }:
+  { title?: string; cols: HelpCol[]; rows: any[]; onPick: (r: any) => void; onClose: () => void; initial?: string }) {
+  const [q, setQ] = useState(initial);
   const [sel, setSel] = useState(0);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -213,7 +287,7 @@ export function Viewer({ title, head, sub, onClose, children }: { title: string;
     <div className="viewer">
       <div className="viewer-bar">
         <span className="t">{title}</span>
-        <button onClick={() => window.print()}>🖶 Print</button>
+        <button onClick={() => window.print()}><Icon name="printer" size={14} /> Print</button>
         <button onClick={onClose}>Close (Esc)</button>
       </div>
       <div className="viewer-body">
@@ -235,6 +309,38 @@ export function Dialog({ title, onClose, children, foot, width }: { title: strin
         <div className="dialog-head">{title}<button className="x" onClick={onClose}>×</button></div>
         <div className="dialog-body">{children}</div>
         {foot && <div className="dialog-foot">{foot}</div>}
+      </div>
+    </div>
+  );
+}
+
+/* ---- FMT Pro message box: a question or a notice with Yes / No / OK.
+   The default button has the focus (FMT Pro asks "Are you Sure to Delete ?" with No as default). */
+export interface MsgBoxBtn { t: string; on: () => void; def?: boolean }
+export function MsgBox({ title, text, btns, icon = 'q' }: { title: string; text: string; btns: MsgBoxBtn[]; icon?: 'q' | 'i' | '!' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bs = Array.from(ref.current?.querySelectorAll('button') || []);
+    (bs[btns.findIndex(b => b.def)] || bs[0])?.focus();
+  }, []);
+  const plain = (t: string) => t.replace('&', '').toLowerCase();
+  const esc = btns.find(b => /^(no|ok|cancel)$/.test(plain(b.t))) || btns[btns.length - 1];
+  return (
+    <div className="overlay" onKeyDown={e => {
+      if (e.key === 'Escape') { e.preventDefault(); esc.on(); return; }
+      const hot = btns.find(b => /&(.)/.test(b.t) && b.t.match(/&(.)/)![1].toLowerCase() === e.key.toLowerCase());
+      if (hot && !e.ctrlKey) { e.preventDefault(); e.stopPropagation(); hot.on(); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const bs = Array.from(ref.current?.querySelectorAll('button') || []); const i = bs.indexOf(document.activeElement as HTMLButtonElement);
+        e.preventDefault(); bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]?.focus();
+      }
+    }}>
+      <div className="dialog msgbox" style={{ width: 380 }} ref={ref}>
+        <div className="dialog-head">{title}</div>
+        <div className="dialog-body"><div className="mb-row"><span className={'mb-ico ' + icon}>{icon === 'q' ? '?' : icon === '!' ? '!' : 'i'}</span><span>{text}</span></div></div>
+        <div className="dialog-foot">{btns.map(b => <button key={b.t} className={b.def ? 'primary' : ''}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); b.on(); } }}
+          onClick={b.on}><AK t={b.t} /></button>)}</div>
       </div>
     </div>
   );

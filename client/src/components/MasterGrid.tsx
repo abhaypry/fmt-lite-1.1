@@ -82,7 +82,9 @@ export function MasterGrid({ table, ctx }: { table: string; ctx: Ctx }) {
 
   const input = (f: Field, ro?: boolean) => f.options
     ? <select value={rec[f.name] ?? ''} disabled={ro || f.ro} onChange={e => setF(f.name, e.target.value)}>
-        <option value=""></option>{(opts[f.name] || []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        <option value=""></option>{(opts[f.name] || []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {rec[f.name] != null && rec[f.name] !== '' && !(opts[f.name] || []).some(o => String(o.value) === String(rec[f.name]))
+          && <option value={rec[f.name]}>{rec[f.name]}</option>}</select>
     : <input className={f.type === 'num' ? 'num' : ''} type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'num' ? 'decimal' : undefined}
         readOnly={ro || f.ro} value={rec[f.name] ?? ''} onChange={e => setF(f.name, e.target.value)} />;
 

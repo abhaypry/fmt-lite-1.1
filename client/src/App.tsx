@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, Ctx } from './api';
 import { MENU, MenuNode, TOOLBAR1, TOOLBAR2, ToolBtn } from './menu';
 import { MasterGrid } from './components/MasterGrid';
-import { WinCtx } from './components/fmt';
-import { Dashboard, RateRegister, Trades, Options, PositionAction, Margins, Demat, Voucher, Settlement, Reports, Import, Backup, Calc, BankData, OptionPosting, ChangePassword, Utility, Planned } from './pages';
+import { ClientMaster } from './components/ClientMaster';
+import { WinCtx, enterToNext } from './components/fmt';
+import { Icon, Tile, iconFor } from './components/Icons';
+import { Dashboard, RateRegister, FutureTrans, TrnBase, Options, PositionAction, Margins, Demat, Voucher, Settlement, Reports, Import, Backup, Calc, BankData, OptionPosting, ChangePassword, Utility, Planned } from './pages';
 
 /* ---------------- theme (light / dark) ---------------- */
 function useTheme() {
@@ -12,7 +14,7 @@ function useTheme() {
   return [theme, () => setTheme(t => (t === 'light' ? 'dark' : 'light'))] as const;
 }
 function ThemeBtn({ theme, toggle }: { theme: string; toggle: () => void }) {
-  return <button className="sm" title="Switch light / dark theme" onClick={toggle}>{theme === 'light' ? '☾ Dark' : '☀ Light'}</button>;
+  return <button className="sm" title="Switch light / dark theme" onClick={toggle}><Icon name={theme === 'light' ? 'moon' : 'sun'} size={14} />{theme === 'light' ? 'Dark' : 'Light'}</button>;
 }
 
 export default function App() {
@@ -59,7 +61,7 @@ function Login({ onDone, themeBtn }: { onDone: (u: any) => void; themeBtn: any }
         <div className="splash-body">
           <SplashSide />
           <form className="splash-main" onSubmit={go}>
-            <div className="dlg-title">🔐 Login Screen</div>
+            <div className="dlg-title"><Icon name="key" size={16} /> Login Screen</div>
             <div className="kv">
               <label>User Id / Name</label><input value={u} onChange={e => setU(e.target.value)} autoFocus />
               <label>Password</label><input type="password" value={p} onChange={e => setP(e.target.value)} />
@@ -202,11 +204,9 @@ function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
 
   return (
     <div className="shell">
-      <MenuBar menu={menu} onPick={open} right={<>{themeBtn}</>} />
-      <ToolRow cls="toolbar1" items={TOOLBAR1} onPick={open} onExit={onLogout} />
-      <ToolRow cls="toolbar2" items={TOOLBAR2} onPick={open} />
+      <Ribbon menu={menu} onPick={open} right={<><span className="rb-co">{ctx.co} · {company?.CO_NAME}</span>{themeBtn}</>} />
       <div className="tabs">
-        <div className={'tab' + (!active ? ' active' : '')} onClick={() => setActive('')}><span>⌂ Home</span></div>
+        <div className={'tab' + (!active ? ' active' : '')} onClick={() => setActive('')}><Icon name="home" size={14} /><span>Home</span></div>
         {tabs.map(t => (
           <div key={t.id} className={'tab' + (t.id === active ? ' active' : '')} onClick={() => setActive(t.id)} title={t.label}>
             <span>{t.label}</span>
@@ -214,7 +214,7 @@ function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
           </div>
         ))}
       </div>
-      <div className="workspace">
+      <div className="workspace" onKeyDown={enterToNext}>
         {!active && <Dashboard ctx={ctx} company={company} onOpen={open} />}
         {tabs.map(t => (
           <div key={t.id} className="mdi-window" style={{ display: t.id === active ? undefined : 'none' }}>
@@ -239,10 +239,10 @@ function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
 }
 
 function Screen({ view, label, ctx }: { view: string; label: string; ctx: Ctx }) {
+  if (view === 'm:MEMB_MAST') return <ClientMaster ctx={ctx} />;
   if (view.startsWith('m:')) return <MasterGrid table={view.slice(2)} ctx={ctx} />;
   if (view === 'rates') return <RateRegister ctx={ctx} />;
-  if (view === 'trades') return <Trades ctx={ctx} title={label} />;
-  if (view === 'opening') return <Trades ctx={ctx} opening />;
+  if (view.startsWith('future:')) return <FutureTrans key={view} ctx={ctx} base={view.split(':')[1] as TrnBase} />;
   if (view.startsWith('options:')) return <Options ctx={ctx} segment={view.split(':')[1]} />;
   if (view.startsWith('posaction:')) return <PositionAction ctx={ctx} mode={view.split(':')[1] as 'C' | 'D'} />;
   if (view === 'margins') return <Margins ctx={ctx} />;
@@ -261,76 +261,131 @@ function Screen({ view, label, ctx }: { view: string; label: string; ctx: Ctx })
   return <Planned label={label} />;
 }
 
-/* ---------------- menu bar with cascading dropdowns ---------------- */
+/* ---------------- shared dropdown helpers ---------------- */
 function useOutside(ref: React.RefObject<HTMLElement>, fn: () => void) {
   useEffect(() => {
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) fn(); };
     document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
   }, [ref, fn]);
 }
-function MenuBar({ menu, onPick, right }: { menu: MenuNode[]; onPick: (v: string, l: string) => void; right?: any }) {
-  const [open, setOpen] = useState(-1);
+/* ---------------- Excel-style ribbon: tab strip + big icon buttons in groups ---------------- */
+interface RGroup { label: string; items: MenuNode[] }
+interface RTab { label: string; groups: RGroup[] }
+const spaced = (t: string) => t.replace(/([a-z])([A-Z])/g, '$1 $2');
+const titleCase = (t: string) => t.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+const fromTool = (b: ToolBtn): MenuNode => ({ label: spaced(b.label), view: b.exit ? '__exit' : b.view, children: b.items });
+
+function buildTabs(menu: MenuNode[]): RTab[] {
+  const tabs: RTab[] = [{ label: 'HOME', groups: [
+    { label: 'Data Entry', items: TOOLBAR1.map(fromTool) },
+    { label: 'Reports', items: TOOLBAR2.map(fromTool) },
+  ] }];
+  for (const m of menu) {
+    const kids = m.children || [];
+    const leaves = kids.filter(k => !k.children);
+    const groups: RGroup[] = [];
+    if (leaves.length) groups.push({ label: titleCase(m.label), items: leaves });
+    for (const k of kids) if (k.children) groups.push({ label: k.label, items: k.children });
+    tabs.push({ label: m.label, groups });
+  }
+  return tabs;
+}
+
+
+function Ribbon({ menu, onPick, right }: { menu: MenuNode[]; onPick: (v: string, l: string) => void; right?: any }) {
+  const tabs = useMemo(() => buildTabs(menu), [menu]);
+  const [open, setOpen] = useState(-1);                 // tab whose popup card is showing
+  const [left, setLeft] = useState(0);                  // card x position (under its tab)
+  const [drop, setDrop] = useState('');                 // open dropdown button id inside the card
   const ref = useRef<HTMLDivElement>(null);
-  const shut = useCallback(() => setOpen(-1), []);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const shut = useCallback(() => { setOpen(-1); setDrop(''); }, []);
   useOutside(ref, shut);
+  const show = useCallback((i: number) => {
+    const b = tabRefs.current[i];
+    setLeft(b ? b.offsetLeft : 0); setOpen(i); setDrop('');
+  }, []);
+  // keep the card inside the window
+  useEffect(() => {
+    const c = cardRef.current;
+    if (!c || open < 0) return;
+    const over = c.getBoundingClientRect().right - (window.innerWidth - 8);
+    if (over > 0) setLeft(l => Math.max(8, l - over));
+  }, [open, left]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(-1);
-      // Alt+M / Alt+T / Alt+R / Alt+U / Alt+I / Alt+E open the top menus
+      if (e.key === 'Escape') shut();
+      // Alt+H / Alt+M / Alt+T / Alt+R / Alt+U / Alt+I / Alt+E open the tab's card
       if (e.altKey && !e.ctrlKey) {
-        const i = menu.findIndex(m => m.label[0].toLowerCase() === e.key.toLowerCase());
-        if (i >= 0 && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); setOpen(i); }
+        const i = tabs.findIndex(t => t.label[0].toLowerCase() === e.key.toLowerCase());
+        if (i >= 0 && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName || '')) { e.preventDefault(); if (i === 0) shut(); else show(i); }
       }
     };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
-  }, [menu]);
-  return (
-    <div className="menubar" ref={ref}>
-      <div className="logo">FMT <b>Lite</b></div>
-      {menu.map((m, i) => (
-        <div key={m.label} className={'mtop' + (open === i ? ' open' : '')}
-          onMouseDown={() => setOpen(open === i ? -1 : i)} onMouseEnter={() => { if (open >= 0) setOpen(i); }}>
-          <span><u className="ak">{m.label[0]}</u>{m.label.slice(1)}</span>
-          {open === i && <DropList items={m.children || []} onPick={(v, l) => { setOpen(-1); onPick(v, l); }} />}
+  }, [tabs, shut, show]);
+  const pick = (v: string, l: string) => { shut(); onPick(v, l); };
+  const groupsOf = (tb: RTab) => tb.groups.map(g => {
+    const compact = g.items.length > 10;
+    return (
+      <div key={g.label} className="rb-group">
+        <div className={'rb-items' + (compact ? ' compact' : '')}>
+          {g.items.map((it, i) => {
+            const id = tb.label + '|' + g.label + '|' + i;
+            // split button (as FMT Pro's toolbar): the button opens the first entry; the small ▾ after
+            // the label (or ↓ / Alt+↓ on the button) opens the list
+            const def = it.children?.[0];
+            const toggle = () => setDrop(drop === id ? '' : id);
+            return (
+              <div key={id} className={'rb-btnwrap' + (it.children ? ' rb-split' : '') + (drop === id ? ' open' : '')}>
+                <button type="button" className={(compact ? 'rb-sm' : 'rb-big') + (it.view === '__exit' ? ' exit' : '')}
+                  title={def ? def.label : it.label + (it.sc ? ` (${it.sc})` : '')} aria-haspopup={it.children ? 'menu' : undefined}
+                  onKeyDown={e => { if (it.children && e.key === 'ArrowDown') { e.preventDefault(); toggle(); } }}
+                  onClick={() => def ? pick(def.view || 'planned:' + def.label, def.label) : pick(it.view || 'planned:' + it.label, it.label)}>
+                  <Tile name={iconFor(it.label)[0]} tone={iconFor(it.label)[1]} size={compact ? 'sm' : 'lg'} />
+                  <span className="lb">{it.label}{it.children && <span className="caret" role="button" aria-label={it.label + ' list'} title={it.label + ' list'}
+                    onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="chevron" size={12} /></span>}</span>
+                </button>
+                {drop === id && it.children && <DropList items={it.children} onPick={pick} />}
+              </div>
+            );
+          })}
         </div>
-      ))}
-      <div className="spacer" />
-      <div className="tool">{right}</div>
+        <div className="rb-cap">{g.label}</div>
+      </div>
+    );
+  });
+  return (
+    <div className="ribbon" ref={ref}>
+      <div className="rb-tabs">
+        <div className="rb-logo">FMT <b>Lite</b></div>
+        {tabs.map((x, i) => (
+          <button key={x.label} ref={el => { tabRefs.current[i] = el; }} type="button" aria-label={titleCase(x.label)} aria-expanded={open === i}
+            className={'rb-tab' + (i === open || (i === 0 && open < 0) ? ' on' : '') + (i === 0 ? ' home' : '')}
+            onClick={() => (i === 0 || open === i ? shut() : show(i))} onMouseEnter={() => { if (open > 0 && open !== i && i > 0) show(i); }}>
+            <u className="ak">{x.label[0]}</u>{titleCase(x.label).slice(1)}
+            {i > 0 && <span className="rb-chev"><Icon name="chevron" size={12} /></span>}
+          </button>
+        ))}
+        <div className="rb-right">{right}</div>
+      </div>
+      <div className="rb-body">{groupsOf(tabs[0])}</div>
+      {open > 0 && <div className="rb-menu" ref={cardRef} style={{ left }}><DropList items={menu[open - 1].children || []} onPick={pick} root /></div>}
     </div>
   );
 }
-function DropList({ items, onPick }: { items: MenuNode[]; onPick: (v: string, l: string) => void }) {
+
+function DropList({ items, onPick, root }: { items: MenuNode[]; onPick: (v: string, l: string) => void; root?: boolean }) {
   const [hover, setHover] = useState(-1);
   return (
-    <div className="dd" onMouseDown={e => e.stopPropagation()}>
+    <div className={'dd' + (root ? ' root' : '')} onMouseDown={e => e.stopPropagation()}>
       {items.map((it, i) => (
         <div key={it.label + i} className={'mi' + (hover === i && it.children ? ' open' : '')}
           onMouseEnter={() => setHover(i)}
           onClick={() => { if (!it.children) onPick(it.view || 'planned:' + it.label, it.label); }}>
           <span>{it.label}</span>
-          {it.children ? <span className="arw">▶</span> : it.sc ? <span className="sc">{it.sc}</span> : null}
+          {it.children ? <span className="arw"><Icon name="chevron" size={12} /></span> : it.sc ? <span className="sc">{it.sc}</span> : null}
           {it.children && hover === i && <DropList items={it.children} onPick={onPick} />}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/* ---------------- toolbars ---------------- */
-function ToolRow({ cls, items, onPick, onExit }: { cls: string; items: ToolBtn[]; onPick: (v: string, l: string) => void; onExit?: () => void }) {
-  const [open, setOpen] = useState(-1);
-  const ref = useRef<HTMLDivElement>(null);
-  const shut = useCallback(() => setOpen(-1), []);
-  useOutside(ref, shut);
-  return (
-    <div className={cls} ref={ref}>
-      {items.map((b, i) => (
-        <div key={b.label} style={{ position: 'relative' }}>
-          <button className={'tb' + (b.exit ? ' exit' : '')}
-            onClick={() => b.exit ? onExit?.() : b.items ? setOpen(open === i ? -1 : i) : onPick(b.view!, b.label)}>
-            {b.label}{b.items && <span className="caret">▼</span>}
-          </button>
-          {open === i && b.items && <DropList items={b.items} onPick={(v, l) => { setOpen(-1); onPick(v, l); }} />}
         </div>
       ))}
     </div>

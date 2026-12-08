@@ -4,6 +4,7 @@
 // brokerage and statutory charges from the tax masters, build bill lines
 // and post double-entry ledger vouchers. Each run is one transaction.
 import { all, get, run, tx } from './db.js';
+import { TRD } from './trades.js';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // numeric value of a text code ('12' -> 12, 'B' -> NULL) for MAX()
@@ -36,8 +37,8 @@ export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct =
     const comp = (await get(`SELECT * FROM COMP_REMK WHERE CO_CODE=?`, co)) || {};
     // 1. collect unsettled client trades for this exchange up to the date
     const trades = await all(
-      `SELECT d.*, c.CMD_CODE cc, c.Tradable_Lot lot, cm.CMD_GROP grp
-         FROM DTRN_DATA d
+      `SELECT d.*, c.CMD_CODE cc, c.CMD_TYPE ctype, c.Tradable_Lot lot, cm.CMD_GROP grp
+         FROM ${TRD} d
          JOIN CONT_MAST c  ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
          LEFT JOIN CMDT_MAST cm ON cm.CO_CODE=d.CO_CODE AND cm.CMD_CODE=d.CMD_CODE AND cm.EXCN_CODE=d.EXCN_CODE
         WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
@@ -52,11 +53,25 @@ export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct =
       return row ? row.CL_RATE : null;
     };
 
+    // client brokerage detail (Client Master): rows of the latest date on/before stlDate,
+    // most specific match first (symbol, then instrument type, then whole exchange)
+    const brokCache = new Map();
+    const clientBrok = async (pt, cmd, type) => {
+      if (!brokCache.has(pt)) {
+        const d = await get(`SELECT MAX(MEM_DATE) d FROM COMM_MAST WHERE CO_CODE=? AND MEM_CODE=? AND MEM_DATE<=? AND EXCN_CODE=?`, co, pt, stlDate, excn);
+        brokCache.set(pt, d && d.d ? await all(`SELECT * FROM COMM_MAST WHERE CO_CODE=? AND MEM_CODE=? AND MEM_DATE=? AND EXCN_CODE=? ORDER BY SR_NO`, co, pt, d.d, excn) : []);
+      }
+      const rows = brokCache.get(pt);
+      return rows.find((r) => r.CMD_CODE && r.CMD_CODE === cmd)
+        || rows.find((r) => !r.CMD_CODE && r.CMD_TYPE && r.CMD_TYPE === type)
+        || rows.find((r) => !r.CMD_CODE && !r.CMD_TYPE) || null;
+    };
+
     // 2. group by client + contract
     const groups = new Map();
     for (const t of trades) {
       const k = t.PT_CODE + '|' + t.CONT_NO;
-      if (!groups.has(k)) groups.set(k, { pt: t.PT_CODE, cont: t.CONT_NO, cmd: t.CMD_CODE, lot: t.lot || 1, grp: t.grp || '', rows: [] });
+      if (!groups.has(k)) groups.set(k, { pt: t.PT_CODE, cont: t.CONT_NO, cmd: t.CMD_CODE, type: t.ctype || '', lot: t.lot || 1, grp: t.grp || '', rows: [] });
       groups.get(k).rows.push(t);
     }
 
@@ -100,8 +115,24 @@ export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct =
       // charges
       let brokerage = 0;
       if (comp.BROKERAGE !== 'N') {
-        const lots = (buyQty + selQty) / (g.lot || 1);
-        brokerage = r2(brokPerLot * lots + (brokPct / 100) * turnover);
+        const rule = await clientBrok(g.pt, g.cmd, g.type);
+        // brokerage worked out when the day was saved, kept on each slip (FMT Pro)
+        const stored = g.rows.filter((t) => t.SEL_BKRG_OPT || t.BUY_BKRG_OPT);
+        if (stored.length) {
+          brokerage = g.rows.reduce((a, t) => a + (t.SEL_BKRG_AMT || 0) + (t.BUY_BKRG_AMT || 0), 0);
+          if (rule && rule.MIN_COM && brokerage < rule.MIN_COM) brokerage = rule.MIN_COM;
+          brokerage = r2(brokerage);
+        } else if (rule) {
+          // basis side per Bkrg. Cal. Opt: S sells only, B buys only, else both sides
+          const side = rule.COM_OPT === 'S' ? [selQty, selVal] : rule.COM_OPT === 'B' ? [buyQty, buyVal] : [buyQty + selQty, turnover];
+          const per = rule.COM_PER || 1;
+          brokerage = rule.CAL_MTHD === 'Q' ? (side[0] / (g.lot || 1)) * rule.COM_RATE / per : side[1] * rule.COM_RATE / per;
+          if (side[0] && rule.MIN_COM && brokerage < rule.MIN_COM) brokerage = rule.MIN_COM;
+          brokerage = r2(brokerage);
+        } else {
+          const lots = (buyQty + selQty) / (g.lot || 1);
+          brokerage = r2(brokPerLot * lots + (brokPct / 100) * turnover);
+        }
       }
       const stt = r2(selVal * rSTT);
       const exch = r2(turnover * rEXC);
@@ -125,7 +156,7 @@ export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct =
 
       perClient.set(g.pt, (perClient.get(g.pt) || 0) + netAmt);
       // mark squared trades as moved
-      await run(`UPDATE DTRN_DATA SET MOVED='Y' WHERE ID = ANY(?::bigint[])`, `{${g.rows.map((t) => t.ID).join(',')}}`);
+      await run(`UPDATE SLIP_DATA SET MOVED='Y' WHERE ID = ANY(?::bigint[])`, `{${g.rows.map((t) => t.ID).join(',')}}`);
     }
 
     // 3. post ledger vouchers (double entry) per client + income/charge accounts
@@ -219,7 +250,7 @@ export function rollback({ co, yr, excn, stlDate }) {
   return tx(async () => {
     // reopen trades and remove generated output
     const bills = await all(`SELECT ID FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND STL_DATE=?`, co, yr, excn, stlDate);
-    await run(`UPDATE DTRN_DATA SET MOVED='N' WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND TRN_DATE<=? AND MOVED='Y'`, co, yr, excn, stlDate);
+    await run(`UPDATE SLIP_DATA SET MOVED='N' WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND SLIP_DT<=? AND MOVED='Y'`, co, yr, excn, stlDate);
     await run(`DELETE FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND STL_DATE=?`, co, yr, excn, stlDate);
     await run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='SETTLEMENT' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn);
     return { reopened: bills.length };
