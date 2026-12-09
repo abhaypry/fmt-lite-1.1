@@ -31,16 +31,18 @@ export function RateRegister({ ctx }: { ctx: Ctx }) {
   const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   useEffect(() => { if (excn.length && !ex) setEx(excn[0].EXCN_CODE); }, [excn]);
   async function load() { if (!ex) return; setAll(await api.rates({ co: ctx.co, yr: ctx.yr, excn: ex })); }
-  useEffect(() => { load(); if (ex) api.master('CONT_MAST', { co: ctx.co, excn: ex }).then(setConts); }, [ex, ctx.co, ctx.yr]);
+  useEffect(() => { load(); if (ex) api.master('CONT_MAST', { co_code: ctx.co, excn_code: ex }).then(setConts); }, [ex, ctx.co, ctx.yr]);
   const rows = all.filter(r => String(r.RATE_DATE).slice(0, 10) === date);
+  // contracts still running on the date (FMT Pro lists only unexpired ones)
+  const live = conts.filter(c => !c.Expiry_Date || String(c.Expiry_Date).slice(0, 10) >= date);
   const exName = excn.find(x => x.EXCN_CODE === ex)?.EXCN_NAME || ex;
 
   async function save() {
     setMsg(null);
     if (!line.CONT_NO) { setMsg({ t: 'Enter a contract (F2 for list)', bad: true }); return; }
-    const cont = conts.find(c => c.CONT_NO === line.CONT_NO);
+    const cont = conts.find(c => c.CONT_NO === line.CONT_NO && (!line.CMD_CODE || c.CMD_CODE === line.CMD_CODE));
     try {
-      const body: any = { CO_CODE: ctx.co, YR_CODE: ctx.yr, EXCN_CODE: ex, RATE_DATE: date, CMD_CODE: cont?.CMD_CODE, CONT_NO: line.CONT_NO };
+      const body: any = { CO_CODE: ctx.co, YR_CODE: ctx.yr, EXCN_CODE: ex, RATE_DATE: date, CMD_CODE: line.CMD_CODE || cont?.CMD_CODE, CONT_NO: line.CONT_NO };
       RATE_COLS.forEach(([k]) => { body[k] = +line[k] || 0; });
       await api.saveRate(body); setLine({}); await load(); setMsg({ t: 'Rate saved.' });
     } catch (e: any) { setMsg({ t: e.message, bad: true }); }
@@ -67,9 +69,10 @@ export function RateRegister({ ctx }: { ctx: Ctx }) {
             </tr>)}
             <tr className="newrow">
               <td className="sr">{rows.length + 1}</td>
-              <td>{conts.find(c => c.CONT_NO === line.CONT_NO)?.CMD_CODE || ''}</td>
-              <td className="inp" style={{ minWidth: 220 }}><Lookup value={line.CONT_NO || ''} rows={conts} codeKey="CONT_NO" nameKey={undefined} width={150} title="Contract"
-                cols={[{ k: 'CONT_NO', t: 'Contract', w: 130 }, { k: 'CMD_CODE', t: 'Symbol' }, { k: 'CONT_NAME', t: 'Name' }]} onChange={v => setLine({ ...line, CONT_NO: v })} /></td>
+              <td>{line.CMD_CODE || ''}</td>
+              <td className="inp" style={{ minWidth: 220 }}><Lookup value={line.CONT_NO || ''} rows={live} codeKey="CONT_NO" nameKey={undefined} width={150} title="Contract"
+                cols={[{ k: 'CMD_CODE', t: 'Symbol', w: 120 }, { k: 'CONT_NO', t: 'Contract', w: 120 }, { k: 'CONT_NAME', t: 'Name' }, { k: 'CMD_TYPE', t: 'Type', w: 80 }]}
+                onChange={(v, r) => setLine({ ...line, CONT_NO: v, CMD_CODE: r ? r.CMD_CODE : line.CMD_CODE })} /></td>
               {RATE_COLS.map(([k]) => <td key={k} className="inp"><input className="num" inputMode="decimal" value={line[k] ?? ''} onChange={e => setLine({ ...line, [k]: e.target.value })} /></td>)}
             </tr>
           </tbody>
@@ -113,33 +116,37 @@ const contHelpCols = [{ k: 'CONT_NO', t: 'CONT_NO', w: 130 }, { k: 'CONT_NAME', 
 const scrCols = [{ k: 'SC_CODE', t: 'Script', w: 120 }, { k: 'SC_NAME', t: 'Script Name' }];
 const fields = (el: Element | null | undefined) => Array.from(el?.querySelectorAll<HTMLElement>('input:not([readonly]), select') || []);
 
-/* A code cell of the grid: Enter on a code that is not in the list (or blank) opens the
-   Help List with what was typed; picking one moves on. F2 opens it too. */
-function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, onBlankEnter, readOnly }:
+/* A code cell of the grid, as in FMT Pro: what is typed goes into the cell; Enter on a
+   blank code, or one not in the list, opens the Help List seeking what was typed; Enter
+   on a known code moves on. After a pick the cursor stays on the cell (Enter again moves
+   on). F2, double-click and ▾ open the list too. */
+function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, readOnly }:
   { value?: string; rows: any[]; codeKey: string; cols: HelpCol[]; title: string; onChange: (v: string, row?: any) => void; width?: number;
-    onDone?: (el: HTMLInputElement, row: any) => boolean | void; onBlankEnter?: (el: HTMLInputElement) => boolean; readOnly?: boolean }) {
+    onDone?: (el: HTMLInputElement, row: any) => boolean | void; readOnly?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   const [help, setHelp] = useState<string | null>(null);
   const find = (v: string) => rows.find(r => String(r[codeKey]).toUpperCase() === v.toUpperCase());
   const done = (row: any) => { const el = ref.current; if (!el) return; if (!(onDone && onDone(el, row))) focusNext(el); };
-  return <>
+  const refocus = () => { const go = () => { ref.current?.focus(); ref.current?.select(); }; go(); setTimeout(go, 0); };
+  return <span className="codecell">
     <input ref={ref} className="code" style={{ width }} value={value ?? ''} readOnly={readOnly}
       onChange={e => { const v = e.target.value.toUpperCase(); onChange(v, find(v)); }}
+      onDoubleClick={() => { if (!readOnly) setHelp(''); }}
       onKeyDown={e => {
         if (readOnly) return;
         if (e.key === 'F2') { e.preventDefault(); setHelp(value || ''); return; }
         if (e.key !== 'Enter' || e.shiftKey) return;
-        const v = (value || '').trim();
-        if (!v && onBlankEnter && onBlankEnter(e.currentTarget)) { e.preventDefault(); return; }
         e.preventDefault();
+        const v = (value || '').trim();
         const row = v ? find(v) : null;
         if (!row) { setHelp(v); return; }
         done(row);
       }} />
+    {!readOnly && <button type="button" className="pick" tabIndex={-1} title="Help List (Enter / F2)" onClick={() => setHelp('')}>▾</button>}
     {help != null && <HelpList title={title} cols={cols} rows={rows} initial={help}
-      onClose={() => { setHelp(null); setTimeout(() => ref.current?.focus(), 0); }}
-      onPick={r => { setHelp(null); onChange(String(r[codeKey]), r); setTimeout(() => done(r), 0); }} />}
-  </>;
+      onClose={() => { setHelp(null); refocus(); }}
+      onPick={r => { setHelp(null); onChange(String(r[codeKey]), r); refocus(); }} />}
+  </span>;
 }
 
 export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
@@ -182,13 +189,16 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
     if (equity) api.master('EQSC_MAST', { co_code: ctx.co }).then((r: any[]) =>
       setConts(r.filter(s => !s.EXCN_CODE || s.EXCN_CODE === ex).map(s => ({ ...s, CONT_NO: s.SC_CODE, CMD_CODE: s.SC_CODE, CONT_NAME: s.SC_NAME }))));
     else {
-      api.master('CONT_MAST', { co_code: ctx.co, excn_code: ex }).then(setConts);
-      api.master('CMDT_MAST', { co_code: ctx.co, excn_code: ex }).then(setSyms);
+      // futures day books list futures symbols and contracts (FUTCOM, FUTIDX, FUTSTK ...), not the option ones
+      const fut = (r: any) => !/^OPT/i.test(r.CMD_TYPE || '');
+      api.master('CONT_MAST', { co_code: ctx.co, excn_code: ex }).then((r: any[]) => setConts(r.filter(fut)));
+      api.master('CMDT_MAST', { co_code: ctx.co, excn_code: ex }).then((r: any[]) => setSyms(r.filter(fut)));
     }
     if (warnBrok) api.brokClients(ctx.co, ex).then((r: string[]) => setBrok(new Set(r))).catch(() => setBrok(null));
   }, [db]);
 
-  const contOf = (no?: string) => conts.find(c => c.CONT_NO === no);
+  // FMT Pro's contract number is the expiry date, shared by many symbols: a contract is symbol + number
+  const contOf = (no?: string, cmd?: string) => conts.find(c => c.CONT_NO === no && (equity || !cmd || c.CMD_CODE === cmd));
   const nameOf = (c?: string) => mems.find(m => m.MEM_CODE === c)?.MEM_NAME || '';
   const contsFor = (l: GLine) => conts.filter(c => (equity || !l.CMD_CODE || c.CMD_CODE === l.CMD_CODE)
     && (equity || !c.Expiry_Date || String(c.Expiry_Date).slice(0, 10) >= date));
@@ -290,10 +300,10 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
   const own = (() => {
     const o = { open: 0, openV: 0, sq: 0, sv: 0, bq: 0, bv: 0 };
     if (!ownPt || !cl?.CONT_NO) return o;
-    for (const t of prior) if (t.PT_CODE === ownPt && t.CONT_NO === cl.CONT_NO) {
+    for (const t of prior) if (t.PT_CODE === ownPt && t.CONT_NO === cl.CONT_NO && (equity || t.CMD_CODE === cl.CMD_CODE)) {
       const q = (t.TRN_SIGN === 'B' ? 1 : -1) * (+t.TRN_QTY || 0); o.open += q; o.openV += q * (+t.TRN_RATE || 0);
     }
-    for (const l of lines) if (!l.del && l.CONT_NO === cl.CONT_NO) {
+    for (const l of lines) if (!l.del && l.CONT_NO === cl.CONT_NO && l.CMD_CODE === cl.CMD_CODE) {
       const q = +l.QTY || 0, v = q * (+l.RATE || 0);
       const sells = single ? l.PT === ownPt && l.SIGN === 'S' : l.SELLER === ownPt;
       const buys = single ? l.PT === ownPt && l.SIGN === 'B' : l.BUYER === ownPt;
@@ -353,38 +363,42 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
                 <td className="sr">{i + 1}</td><td>{ZZ}</td><td />{single && <td />}<td className="num">0</td><td className="num">0.00</td>
                 {single ? <><td>{ZZ}</td><td>{slip}</td></> : <><td>{ZZ}</td><td>{ZZ}</td></>}{exchange && <><td /><td /><td /></>}</tr>;
               const contRows = contsFor(l);
+              // FMT Pro: Enter on a zero Qty says so; Enter on a zero Rate stays on it
               const qtyKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-                if (e.key === 'Enter' && !e.shiftKey && last && !l.QTY && !l.RATE) { e.preventDefault(); saveBtn(); }   // nothing more to enter
+                if (e.key !== 'Enter' || e.shiftKey || +(l.QTY || 0)) return;
+                e.preventDefault(); const el = e.currentTarget;
+                setAsk({ title: 'Quantity Validation', text: 'Quantity Should not be Zero',
+                  btns: [{ t: '&OK', def: true, on: () => { setAsk(null); setTimeout(() => { el.focus(); el.select(); }, 0); } }] });
+              };
+              const rateKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+                if (e.key === 'Enter' && !e.shiftKey && !+(l.RATE || 0)) { e.preventDefault(); e.currentTarget.select(); }
               };
               const lastKey = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); nextLine(i); } };
               return <tr key={l.key} className={(cur === i ? 'sel' : '') + (l.moved ? ' moved' : '')} onFocus={() => setCur(i)}>
                 <td className="sr">{i + 1}</td>
                 {equity ? <>
                   <td className="inp" onFocus={rowFocus('')}><CodeCell value={l.CONT_NO} rows={contRows} codeKey="CONT_NO" cols={scrCols} title="Script" width={130} readOnly={ro}
-                    onBlankEnter={() => (last ? (saveBtn(), true) : false)} onChange={v => setL(i, { CONT_NO: v, CMD_CODE: v })} /></td>
+                    onChange={v => setL(i, { CONT_NO: v, CMD_CODE: v })} /></td>
                   <td className="inp"><select value={l.TYPE === 'D' ? 'D' : 'T'} disabled={ro} onChange={e => setL(i, { TYPE: e.target.value })}>
                     <option value="T">T</option><option value="D">D</option></select></td>
                 </> : <>
                   <td className="inp" onFocus={rowFocus('')}><CodeCell value={l.CMD_CODE} rows={syms} codeKey="CMD_CODE" cols={symCols} title="Help..." width={110} readOnly={ro}
-                    onBlankEnter={() => (last ? (saveBtn(), true) : false)}
-                    onChange={(v, r) => setL(i, { CMD_CODE: v, ...(r && contOf(l.CONT_NO)?.CMD_CODE !== v ? { CONT_NO: '' } : {}) })} /></td>
+                    onChange={(v, r) => setL(i, { CMD_CODE: v, ...(r && !contOf(l.CONT_NO, v) ? { CONT_NO: '' } : {}) })} /></td>
                   <td className="inp"><CodeCell value={l.CONT_NO} rows={contRows} codeKey="CONT_NO" cols={contHelpCols} title="Help..." width={120} readOnly={ro}
                     onChange={(v, r) => setL(i, { CONT_NO: v, ...(r ? { CMD_CODE: r.CMD_CODE } : {}), ...(opening && r && !l.RATE ? { RATE: r.Base_Price } : {}) })} /></td>
                 </>}
                 {single && <td className="inp"><select value={l.SIGN || 'S'} disabled={ro} onChange={e => setL(i, { SIGN: e.target.value })}>
                   <option value="S">S</option><option value="B">B</option></select></td>}
                 <td className="inp"><input className="num" inputMode="numeric" readOnly={ro} value={l.QTY ?? ''} onKeyDown={qtyKey} onChange={e => setL(i, { QTY: e.target.value })} /></td>
-                <td className="inp"><input className="num" inputMode="decimal" readOnly={ro} value={l.RATE ?? ''} onChange={e => setL(i, { RATE: e.target.value })} /></td>
+                <td className="inp"><input className="num" inputMode="decimal" readOnly={ro} value={l.RATE ?? ''} onKeyDown={rateKey} onChange={e => setL(i, { RATE: e.target.value })} /></td>
                 {single ? <>
                   <td className="inp" onFocus={rowFocus('S')}><CodeCell value={l.PT} rows={memRows} codeKey="MEM_CODE" cols={hMemCols} title="Help..." width={90} readOnly={ro}
                     onChange={v => setL(i, { PT: v })} onDone={el => clientDone(el, l.PT || '', () => nextLine(i))} /></td>
                   <td className="tcol">{slip}</td>
                 </> : <>
                   <td className="inp" onFocus={rowFocus('S')}><CodeCell value={l.SELLER} rows={memRows} codeKey="MEM_CODE" cols={hMemCols} title="Help..." width={90} readOnly={ro}
-                    onBlankEnter={el => { focusNext(el); return true; }}
                     onChange={v => setL(i, { SELLER: v })} onDone={el => clientDone(el, l.SELLER || '', () => focusNext(el))} /></td>
                   <td className="inp" onFocus={rowFocus('B')}><CodeCell value={l.BUYER} rows={memRows} codeKey="MEM_CODE" cols={hMemCols} title="Help..." width={90} readOnly={ro}
-                    onBlankEnter={el => { if (exchange) focusNext(el); else nextLine(i); return true; }}
                     onChange={v => setL(i, { BUYER: v })} onDone={el => clientDone(el, l.BUYER || '', () => (exchange ? focusNext(el) : nextLine(i)))} /></td>
                 </>}
                 {exchange && <>
@@ -401,9 +415,9 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
         <span className="pos">{grid && lines.length ? `${cur + 1}/${lines.length}` : ''}</span>
         <span>{cl && !cl.del ? nameOf(single ? cl.PT : cl.SELLER) : ''}</span>
         <span>{cl && !cl.del && !single ? nameOf(cl.BUYER) : ''}</span>
-        <span>{cl && !cl.del ? contOf(cl.CONT_NO)?.CONT_NAME || '' : ''}</span>
-        <button type="button" className="sm" disabled={ro} onClick={() => nextLine(cur)}>Sa<u>v</u>e Item</button>
-        <button type="button" className="sm" disabled={ro || !cl} onClick={delItem}>Del. <u>I</u>tem</button>
+        <span>{cl && !cl.del ? contOf(cl.CONT_NO, cl.CMD_CODE)?.CONT_NAME || '' : ''}</span>
+        <button type="button" className="sm" disabled={ro} onClick={() => nextLine(cur)}>Sa<u className="ak">v</u>e Item</button>
+        <button type="button" className="sm" disabled={ro || !cl} onClick={delItem}>Del. <u className="ak">I</u>tem</button>
       </div>
       <div className="ft-foot">
         <table className="grid ft-tot ft-own">
@@ -435,7 +449,7 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
 
 /* ---------------- Delivery / Cut (act on open positions) ---------------- */
 const memCols = [{ k: 'MEM_CODE', t: 'Client Code', w: 100 }, { k: 'MEM_NAME', t: 'Client Name' }];
-const contCols = [{ k: 'CONT_NO', t: 'Contract', w: 130 }, { k: 'CMD_CODE', t: 'Symbol' }, { k: 'CONT_NAME', t: 'Name' }];
+const contCols = [{ k: 'CMD_CODE', t: 'Symbol', w: 120 }, { k: 'CONT_NO', t: 'Contract', w: 120 }, { k: 'CONT_NAME', t: 'Name' }, { k: 'CMD_TYPE', t: 'Type', w: 80 }];
 type Msg = { t: string; bad?: boolean } | null;
 const MsgNote = ({ m }: { m: Msg }) => (m ? <span className={m.bad ? 'err' : 'ok'}>{m.t}</span> : null);
 const ExHead = ({ ex, setEx, excn, children }: { ex: string; setEx: (v: string) => void; excn: any[]; children?: any }) => (
@@ -531,16 +545,16 @@ export function Options({ ctx, segment }: { ctx: Ctx; segment?: string }) {
   const set = (p: any) => setForm((f: any) => ({ ...f, ...p }));
   useEffect(() => { if (excn.length && !ex) setEx(excn[0].EXCN_CODE); }, [excn]);
   async function load() { if (ex) setRows(await api.options({ co: ctx.co, yr: ctx.yr, excn: ex, segment: seg })); }
-  useEffect(() => { if (ex) { load(); api.master('CONT_MAST', { co: ctx.co, excn: ex }).then(setConts); } api.master('MEMB_MAST', { co: ctx.co }).then(setMems); }, [ex, ctx.co, ctx.yr, seg]);
+  useEffect(() => { if (ex) { load(); api.master('CONT_MAST', { co_code: ctx.co, excn_code: ex }).then(setConts); } api.master('MEMB_MAST', { co_code: ctx.co }).then(setMems); }, [ex, ctx.co, ctx.yr, seg]);
   const exName = excn.find(x => x.EXCN_CODE === ex)?.EXCN_NAME || ex;
 
   async function save() {
     setMsg(null);
     if (!form.PT_CODE || !form.CONT_NO || !form.STRIKE || !form.OP_QTY || form.OP_PREM === '' || form.OP_PREM == null) { setMsg({ t: 'Client, contract, strike, qty and premium required', bad: true }); return; }
-    const cont = conts.find(c => c.CONT_NO === form.CONT_NO);
+    const cont = conts.find(c => c.CONT_NO === form.CONT_NO && (!form.CMD_CODE || c.CMD_CODE === form.CMD_CODE));
     try {
       await api.saveOption({ ID: form.ID, CO_CODE: ctx.co, YR_CODE: ctx.yr, EXCN_CODE: ex, TRN_DATE: form.TRN_DATE,
-        CMD_CODE: cont?.CMD_CODE, CONT_NO: form.CONT_NO, STRIKE: +form.STRIKE, OPT_TYPE: form.OPT_TYPE,
+        CMD_CODE: form.CMD_CODE || cont?.CMD_CODE, CONT_NO: form.CONT_NO, STRIKE: +form.STRIKE, OPT_TYPE: form.OPT_TYPE,
         PT_CODE: form.PT_CODE, OP_SIGN: form.OP_SIGN, OP_QTY: +form.OP_QTY, OP_PREM: +form.OP_PREM,
         OP_RATE: +form.OP_RATE || 0, OP_CUTDT: form.OP_CUTDT, STL_DATE: form.STL_DATE || form.TRN_DATE, TRN_NO: form.TRN_NO, SEGMENT: seg });
       setForm(blank()); load(); setMsg({ t: 'Saved.' });
@@ -575,7 +589,8 @@ export function Options({ ctx, segment }: { ctx: Ctx; segment?: string }) {
         <div className="fr cols2" style={{ ['--lw' as any]: '110px' }}>
           <label>Date</label><input type="date" style={{ maxWidth: 160 }} value={form.TRN_DATE || ''} onChange={e => set({ TRN_DATE: e.target.value })} />
           <label>Client Code</label><Lookup value={form.PT_CODE || ''} rows={mems} codeKey="MEM_CODE" nameKey="MEM_NAME" cols={memCols} title="Client" onChange={v => set({ PT_CODE: v })} />
-          <label>Contract</label><Lookup value={form.CONT_NO || ''} rows={conts} codeKey="CONT_NO" nameKey="CONT_NAME" width={140} cols={contCols} title="Contract" onChange={v => set({ CONT_NO: v })} />
+          <label>Contract</label><Lookup value={form.CONT_NO || ''} rows={conts.filter(c => !c.Expiry_Date || String(c.Expiry_Date).slice(0, 10) >= String(form.TRN_DATE || ''))} codeKey="CONT_NO" nameKey="CONT_NAME" width={140} cols={contCols} title="Contract"
+            onChange={(v, r) => set({ CONT_NO: v, CMD_CODE: r ? r.CMD_CODE : form.CMD_CODE })} />
           <label>Strike Price</label><input className="num" style={{ maxWidth: 160 }} value={form.STRIKE ?? ''} onChange={e => set({ STRIKE: e.target.value })} />
           <label>Call / Put</label><select style={{ maxWidth: 160 }} value={form.OPT_TYPE} onChange={e => set({ OPT_TYPE: e.target.value })}><option value="CE">CE (Call)</option><option value="PE">PE (Put)</option></select>
           <label>Buy / Sell</label><select style={{ maxWidth: 160 }} value={form.OP_SIGN} onChange={e => set({ OP_SIGN: e.target.value })}><option value="B">Buy</option><option value="S">Sell</option></select>
@@ -770,10 +785,10 @@ export function Voucher({ ctx, dbCode }: { ctx: Ctx; dbCode: string }) {
           <tbody>
             {lines.map((l, i) => <tr key={i} onFocus={() => setCur(i)}>
               <td className="sr">{i + 1}</td>
-              <td className="inp" style={{ minWidth: 150 }}><Lookup value={l.ac} rows={accs} codeKey="AC_CODE" width={100} title="Account"
+              <td className="inp" style={{ minWidth: 150 }}><Lookup value={l.ac} rows={accs} codeKey="AC_CODE" blank width={100} title="Account"
                 cols={[{ k: 'AC_CODE', t: 'A/c Code', w: 100 }, { k: 'AC_NAME', t: 'A/c Name' }]} onChange={v => upd(i, { ac: v })} /></td>
               <td>{acName(l.ac)}</td>
-              <td className="inp" style={{ minWidth: 150 }}><Lookup value={l.mem} rows={mems} codeKey="MEM_CODE" width={100} title="Client"
+              <td className="inp" style={{ minWidth: 150 }}><Lookup value={l.mem} rows={mems} codeKey="MEM_CODE" blank width={100} title="Client"
                 cols={[{ k: 'MEM_CODE', t: 'Client Code', w: 100 }, { k: 'MEM_NAME', t: 'Client Name' }]} onChange={v => upd(i, { mem: v })} /></td>
               <td>{memName(l.mem)}</td>
               <td className="inp"><input className="num" inputMode="decimal" value={l.dr} onChange={e => upd(i, { dr: e.target.value, cr: '' })} /></td>
@@ -932,7 +947,7 @@ export function Reports({ ctx, kind, arg, label }: { ctx: Ctx; kind: string; arg
   const params = [
     needEx ? { k: 'ex', t: 'Exchange Code', input: <Lookup value={ex} rows={excn} codeKey="EXCN_CODE" cols={excnCols} title="Exchange" width={120} onChange={v => setEx(v)} />, name: exName } : null,
     needDate ? { k: 'dt', t: dateLabel, input: <input type="date" value={date} onChange={e => setDate(e.target.value)} />, name: dayName(date) } : null,
-    needClient ? { k: 'cl', t: kind === 'ledger' ? 'Client Code' : 'Client (blank = all)', input: <Lookup value={key} rows={mems} codeKey="MEM_CODE" width={120} title="Client"
+    needClient ? { k: 'cl', t: kind === 'ledger' ? 'Client Code' : 'Client (blank = all)', input: <Lookup value={key} rows={mems} codeKey="MEM_CODE" width={120} title="Client" blank={kind !== 'ledger'}
       cols={[{ k: 'MEM_CODE', t: 'Client Code', w: 100 }, { k: 'MEM_NAME', t: 'Client Name' }]} onChange={v => setKey(v)} />, name: mems.find(m => m.MEM_CODE === key)?.MEM_NAME } : null,
     needAcct ? { k: 'ac', t: 'Account Code', input: <Lookup value={key} rows={accs} codeKey="AC_CODE" width={120} title="Account"
       cols={[{ k: 'AC_CODE', t: 'A/c Code', w: 100 }, { k: 'AC_NAME', t: 'A/c Name' }]} onChange={v => setKey(v)} />, name: accs.find(a => a.AC_CODE === key)?.AC_NAME } : null,
@@ -1085,9 +1100,9 @@ export function BankData({ ctx }: { ctx: Ctx }) {
         <div className="fr cols2" style={{ ['--lw' as any]: '110px' }}>
           <label>Date</label><input type="date" style={{ maxWidth: 160 }} value={form.TRAN_DATE || ''} onChange={e => set({ TRAN_DATE: e.target.value })} />
           <label>Voucher No</label><input style={{ maxWidth: 160 }} value={form.VCH_NO || ''} onChange={e => set({ VCH_NO: e.target.value })} />
-          <label>A/c Code</label><Lookup value={form.AC_CODE || ''} rows={accs} codeKey="AC_CODE" nameKey="AC_NAME" cols={[{ k: 'AC_CODE', t: 'A/c Code', w: 100 }, { k: 'AC_NAME', t: 'Account Name' }]} title="Account"
+          <label>A/c Code</label><Lookup value={form.AC_CODE || ''} rows={accs} codeKey="AC_CODE" blank nameKey="AC_NAME" cols={[{ k: 'AC_CODE', t: 'A/c Code', w: 100 }, { k: 'AC_NAME', t: 'Account Name' }]} title="Account"
             onChange={v => set({ AC_CODE: v, ...(v ? { MEMB_NO: '' } : {}) })} />
-          <label>…or Client</label><Lookup value={form.MEMB_NO || ''} rows={mems} codeKey="MEM_CODE" nameKey="MEM_NAME" cols={memCols} title="Client"
+          <label>…or Client</label><Lookup value={form.MEMB_NO || ''} rows={mems} codeKey="MEM_CODE" blank nameKey="MEM_NAME" cols={memCols} title="Client"
             onChange={v => set({ MEMB_NO: v, ...(v ? { AC_CODE: '' } : {}) })} />
           <label>Debit (pay-out)</label><input className="num" style={{ maxWidth: 160 }} value={form.DR_AMT ?? ''} onChange={e => set({ DR_AMT: e.target.value })} />
           <label>Credit (pay-in)</label><input className="num" style={{ maxWidth: 160 }} value={form.CR_AMT ?? ''} onChange={e => set({ CR_AMT: e.target.value })} />

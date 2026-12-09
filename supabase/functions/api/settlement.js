@@ -4,7 +4,7 @@
 // brokerage and statutory charges from the tax masters, build bill lines
 // and post double-entry ledger vouchers. Each run is one transaction.
 import { all, get, run, tx } from './db.js';
-import { TRD } from './trades.js';
+import { TRD, contJoin } from './trades.js';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // numeric value of a text code ('12' -> 12, 'B' -> NULL) for MAX()
@@ -39,17 +39,18 @@ export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct =
     const trades = await all(
       `SELECT d.*, c.CMD_CODE cc, c.CMD_TYPE ctype, c.Tradable_Lot lot, cm.CMD_GROP grp
          FROM ${TRD} d
-         JOIN CONT_MAST c  ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
-         LEFT JOIN CMDT_MAST cm ON cm.CO_CODE=d.CO_CODE AND cm.CMD_CODE=d.CMD_CODE AND cm.EXCN_CODE=d.EXCN_CODE
+         ${contJoin('d', { inner: true })}
+         LEFT JOIN CMDT_MAST cm ON cm.CO_CODE=d.CO_CODE AND cm.CMD_CODE=d.CMD_CODE AND cm.EXCN_CODE=d.EXCN_CODE AND cm.CMD_TYPE=c.CMD_TYPE
         WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
-        ORDER BY d.PT_CODE, d.CONT_NO, d.TRN_DATE, d.ID`,
+        ORDER BY d.PT_CODE, d.CMD_CODE, d.CONT_NO, d.TRN_DATE, d.ID`,
       co, yr, excn, stlDate);
 
     // settlement rates (last rate on/before stlDate per contract)
-    const rateFor = async (cont) => {
+    // (of the symbol: FMT Pro's contract number is the expiry date, shared by many symbols)
+    const rateFor = async (cont, cmd) => {
       const row = await get(
-        `SELECT CL_RATE FROM RATE_DATA WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=? AND RATE_DATE<=?
-          ORDER BY RATE_DATE DESC, ID DESC LIMIT 1`, co, excn, cont, stlDate);
+        `SELECT CL_RATE FROM RATE_DATA WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=? AND COALESCE(CMD_CODE, '') IN ('', ?) AND RATE_DATE<=?
+          ORDER BY RATE_DATE DESC, (COALESCE(CMD_CODE, '')='') , ID DESC LIMIT 1`, co, excn, cont, cmd || '', stlDate);
       return row ? row.CL_RATE : null;
     };
 
@@ -70,7 +71,7 @@ export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct =
     // 2. group by client + contract
     const groups = new Map();
     for (const t of trades) {
-      const k = t.PT_CODE + '|' + t.CONT_NO;
+      const k = t.PT_CODE + '|' + t.CMD_CODE + '|' + t.CONT_NO;
       if (!groups.has(k)) groups.set(k, { pt: t.PT_CODE, cont: t.CONT_NO, cmd: t.CMD_CODE, type: t.ctype || '', lot: t.lot || 1, grp: t.grp || '', rows: [] });
       groups.get(k).rows.push(t);
     }
@@ -99,7 +100,7 @@ export function runSettlement({ co, yr, excn, stlDate, brokPerLot = 0, brokPct =
         turnover += val;
       }
       const netQty = buyQty - selQty;          // + long, - short
-      const settleRate = await rateFor(g.cont);
+      const settleRate = await rateFor(g.cont, g.cmd);
       // realized profit on squared quantity
       const sqQty = Math.min(buyQty, selQty);
       const avgBuy = buyQty ? buyVal / buyQty : 0;
@@ -196,14 +197,14 @@ export function settleOptions({ co, yr, excn, stlDate }) {
   return tx(async () => {
     const opts = await all(
       `SELECT o.*, COALESCE(c.Tradable_Lot,1) lot FROM OPTN_DATA o
-         LEFT JOIN CONT_MAST c ON c.CO_CODE=o.CO_CODE AND c.CONT_NO=o.CONT_NO AND c.EXCN_CODE=o.EXCN_CODE
+         ${contJoin('o', { option: true })}
         WHERE o.CO_CODE=? AND o.YR_CODE=? AND o.EXCN_CODE=? AND o.TRN_DATE<=? AND o.MOVED<>'Y'
-        ORDER BY o.PT_CODE, o.CONT_NO, o.STRIKE, o.OPT_TYPE`, co, yr, excn, stlDate);
+        ORDER BY o.PT_CODE, o.CMD_CODE, o.CONT_NO, o.STRIKE, o.OPT_TYPE`, co, yr, excn, stlDate);
     if (!opts.length) return { count: 0, clients: 0, perClient: [] };
 
     const groups = new Map();
     for (const o of opts) {
-      const k = [o.PT_CODE, o.CONT_NO, o.STRIKE, o.OPT_TYPE].join('|');
+      const k = [o.PT_CODE, o.CMD_CODE, o.CONT_NO, o.STRIKE, o.OPT_TYPE].join('|');
       if (!groups.has(k)) groups.set(k, { pt: o.PT_CODE, lot: o.lot, rows: [] });
       groups.get(k).rows.push(o);
     }
@@ -253,6 +254,9 @@ export function rollback({ co, yr, excn, stlDate }) {
     await run(`UPDATE SLIP_DATA SET MOVED='N' WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND SLIP_DT<=? AND MOVED='Y'`, co, yr, excn, stlDate);
     await run(`DELETE FROM BILL_DETL WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND STL_DATE=?`, co, yr, excn, stlDate);
     await run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='SETTLEMENT' AND VCH_DT=? AND DB_CODE=?`, co, yr, stlDate, excn);
-    return { reopened: bills.length };
+    // settlement journal brought over from FMT Pro (its clearing JV day books 035x) for the reopened days
+    const pro = await run(`DELETE FROM LEDR_DATA WHERE CO_CODE=? AND YR_CODE=? AND SRC='SETTLEMENT' AND EXCN_CODE=? AND DB_CODE<>? AND VCH_DT<=?`,
+      co, yr, excn, excn, stlDate);
+    return { reopened: bills.length + (pro.changes ? 1 : 0) };
   });
 }

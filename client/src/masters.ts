@@ -41,7 +41,7 @@ export const DEFS: Record<string, MasterDef> = {
       {name:'CITY',label:'City'},{name:'PIN',label:'Pin'},{name:'STATE',label:'State'},{name:'CONTRY',label:'Country'},
       {name:'PHONE',label:'Phone'},{name:'FAX',label:'Fax'},{name:'EMAIL',label:'Email'},{name:'MOBILE',label:'Mobile'},{name:'URL',label:'URL'}] },
 
-  CMDT_MAST: { table: 'CMDT_MAST', title: 'Symbol Master', sub: 'Tradable commodities / symbols (scripts)', keys:['CO_CODE','EXCN_CODE','CMD_CODE'], scoped:['CO_CODE'],
+  CMDT_MAST: { table: 'CMDT_MAST', title: 'Symbol Master', sub: 'Tradable commodities / symbols (scripts)', keys:['CO_CODE','EXCN_CODE','CMD_TYPE','CMD_CODE'], scoped:['CO_CODE'],
     grid: ['EXCN_CODE','CMD_TYPE','CMD_CODE','CMD_NAME','LOT_SIZE','MSR_UNIT'],
     fields:[{name:'EXCN_CODE',label:'Exchange Code',type:'select',options:excnOpts,req:true},
       {name:'CMD_CODE',label:'Symbol (Script)',req:true},
@@ -53,8 +53,8 @@ export const DEFS: Record<string, MasterDef> = {
       {name:'RAT_UNIT',label:'Rate Quoted For Units (Kgs/Nos)',type:'num'},{name:'MSR_UNIT',label:'Measuring Unit'},
       {name:'LOT_SIZE',label:'Lot Size',type:'num'},{name:'STT_OPT',label:'Calculate CTT Amount',type:'select',options:async()=>[{value:'Y',label:'Y - Yes'},{value:'N',label:'N - No'}]}] },
 
-  CONT_MAST: { table:'CONT_MAST', title:'Contract Master', sub:'Expiry-wise contracts', keys:['CO_CODE','EXCN_CODE','CMD_CODE','CONT_NO'], scoped:['CO_CODE'],
-    grid:['EXCN_CODE','CMD_CODE','CONT_NO','CONT_NAME','Expiry_Date','Base_Price','Tradable_Lot'],
+  CONT_MAST: { table:'CONT_MAST', title:'Contract Master', sub:'Expiry-wise contracts', keys:['CO_CODE','EXCN_CODE','CMD_TYPE','CMD_CODE','CONT_NO'], scoped:['CO_CODE'],
+    grid:['EXCN_CODE','CMD_TYPE','CMD_CODE','CONT_NO','CONT_NAME','Expiry_Date','Base_Price','Tradable_Lot'],
     fields:[{name:'EXCN_CODE',label:'Exchange Code',type:'select',options:excnOpts,req:true},
       {name:'CMD_CODE',label:'Symbol (Script) Code',req:true},{name:'CONT_NO',label:'Contract No',req:true},
       {name:'CMD_TYPE',label:'Instrument Type',type:'select',options:instOpts},{name:'CONT_NAME',label:'Contract Name'},

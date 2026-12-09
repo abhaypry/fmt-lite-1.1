@@ -10,6 +10,8 @@ import { provisionCompany } from './provision.js';
 import { runSettlement, rollback, settleOptions, rollbackOptions } from './settlement.js';
 import * as R from './reports.js';
 
+const { contJoin } = T;
+
 export const app = express();
 app.use(express.json({ limit: '20mb' }));
 app.use(express.text({ type: 'text/csv', limit: '20mb' }));
@@ -102,8 +104,9 @@ app.post('/api/years', h(async (req, res) => {
 const MASTERS = {
   EXCN_MAST: ['CO_CODE', 'EXCN_CODE'],
   BSGR_MAST: ['CO_CODE', 'GR_CODE'],
-  CMDT_MAST: ['CO_CODE', 'EXCN_CODE', 'CMD_CODE'],
-  CONT_MAST: ['CO_CODE', 'EXCN_CODE', 'CMD_CODE', 'CONT_NO'],
+  // FMT Pro keeps a symbol once per instrument type (RELIANCE FUTSTK and OPTSTK), and a contract per symbol
+  CMDT_MAST: ['CO_CODE', 'EXCN_CODE', 'CMD_TYPE', 'CMD_CODE'],
+  CONT_MAST: ['CO_CODE', 'EXCN_CODE', 'CMD_TYPE', 'CMD_CODE', 'CONT_NO'],
   ACCT_MAST: ['CO_CODE', 'AC_CODE'],
   ACCT_OPBL: ['CO_CODE', 'YR_CODE', 'AC_CODE'],
   MEMB_MAST: ['CO_CODE', 'MEM_CODE'],
@@ -146,6 +149,7 @@ app.post('/api/master/:table', h(async (req, res) => {
   const keys = MASTERS[t];
   const body = { ...(req.body || {}) };
   if (t === 'USER_MAST' && body.PASS_WORD === '********') delete body.PASS_WORD;   // unchanged (masked)
+  if (keys.includes('CMD_TYPE')) body.CMD_TYPE ??= '';                             // part of the key: never NULL
   const cols = (await columns(t)).filter((c) => c.name !== 'ID' && c.name in body);
   if (!cols.length) return err(res, 'No fields');
   const exists = keys.every((k) => body[k] != null) &&
@@ -168,7 +172,7 @@ app.delete('/api/master/:table', h(async (req, res) => {
   const t = masterTable(req);
   if (!t) return err(res, 'Unknown master');
   const keys = MASTERS[t];
-  await run(`DELETE FROM ${t} WHERE ${keys.map((k) => `${k}=?`).join(' AND ')}`, ...keys.map((k) => req.query[k]));
+  await run(`DELETE FROM ${t} WHERE ${keys.map((k) => `${k}=?`).join(' AND ')}`, ...keys.map((k) => req.query[k] ?? (k === 'CMD_TYPE' ? '' : undefined)));
   if (t === 'MEMB_MAST') await run(`DELETE FROM COMM_MAST WHERE CO_CODE=? AND MEM_CODE=?`, req.query.CO_CODE, req.query.MEM_CODE);
   ok(res, { deleted: true });
 }));
@@ -208,15 +212,16 @@ app.get('/api/rates', h(async (req, res) => {
   const w = ['r.CO_CODE=?', 'r.YR_CODE=?', 'r.EXCN_CODE=?'], p = [co, yr, excn];
   if (date) { w.push('r.RATE_DATE=?'); p.push(date); }
   ok(res, await all(`SELECT r.*, c.CONT_NAME FROM RATE_DATA r
-    LEFT JOIN CONT_MAST c ON c.CO_CODE=r.CO_CODE AND c.CONT_NO=r.CONT_NO AND c.EXCN_CODE=r.EXCN_CODE
+    ${contJoin('r')}
     WHERE ${w.join(' AND ')} ORDER BY r.RATE_DATE DESC, r.CONT_NO`, ...p));
 }));
 const RATE_KEYS = ['OP_RATE', 'HG_RATE', 'LW_RATE', 'CL_RATE', 'CG_RATE', 'CUT_RATE', 'DEL_RATE'];
 const num = (v) => (v === '' || v == null || Number.isNaN(+v) ? null : +v);
 app.post('/api/rates', h(async (req, res) => {
   const b = req.body || {};
-  const ex = await get(`SELECT ID FROM RATE_DATA WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=? AND RATE_DATE=?`,
-    b.CO_CODE, b.EXCN_CODE, b.CONT_NO, b.RATE_DATE);
+  // one rate per symbol + contract + day (FMT Pro's contract number is the expiry date, shared by many symbols)
+  const ex = await get(`SELECT ID FROM RATE_DATA WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=? AND COALESCE(CMD_CODE, '')=? AND RATE_DATE=?`,
+    b.CO_CODE, b.EXCN_CODE, b.CONT_NO, b.CMD_CODE || '', b.RATE_DATE);
   if (ex) await run(`UPDATE RATE_DATA SET ${RATE_KEYS.map((k) => `${k}=?`).join(',')} WHERE ID=?`, ...RATE_KEYS.map((k) => num(b[k])), ex.ID);
   else await run(`INSERT INTO RATE_DATA (CO_CODE,YR_CODE,EXCN_CODE,RATE_DATE,CMD_CODE,CONT_NO,${RATE_KEYS.join(',')})
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, b.CO_CODE, b.YR_CODE, b.EXCN_CODE, b.RATE_DATE, b.CMD_CODE, b.CONT_NO, ...RATE_KEYS.map((k) => num(b[k])));
@@ -270,7 +275,7 @@ app.get('/api/trades', h(async (req, res) => {
   else if (type === 'T') w.push("d.TRN_TYPE IN ('R','D','C')");   // market trades only
   ok(res, await all(`SELECT d.*, m.MEM_NAME, c.CONT_NAME FROM ${T.TRD} d
     LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
-    LEFT JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
+    ${contJoin('d')}
     WHERE ${w.join(' AND ')} ORDER BY d.TRN_DATE DESC, d.ID DESC`, ...p));
 }));
 // Daily Transaction (FMT Pro): one day of one day book is loaded, edited and saved as a whole.
@@ -287,7 +292,7 @@ app.get('/api/options', h(async (req, res) => {
   if (segment) { w.push('o.SEGMENT=?'); p.push(segment); }
   ok(res, await all(`SELECT o.*, m.MEM_NAME, c.CONT_NAME FROM OPTN_DATA o
     LEFT JOIN MEMB_MAST m ON m.CO_CODE=o.CO_CODE AND m.MEM_CODE=o.PT_CODE
-    LEFT JOIN CONT_MAST c ON c.CO_CODE=o.CO_CODE AND c.CONT_NO=o.CONT_NO AND c.EXCN_CODE=o.EXCN_CODE
+    ${contJoin('o', { option: true })}
     WHERE ${w.join(' AND ')} ORDER BY o.TRN_DATE DESC, o.ID DESC`, ...p));
 }));
 app.post('/api/options', h(async (req, res) => {
@@ -413,8 +418,9 @@ app.post('/api/positions/close', h(async (req, res) => {
   const pos = await get(`SELECT
       SUM(CASE WHEN BUY_SELL='B' THEN SL_QTY ELSE 0 END) -
       SUM(CASE WHEN BUY_SELL='S' THEN SL_QTY ELSE 0 END) net
-    FROM SLIP_DATA WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND MEMB_NO=? AND CONT_NO=? AND SLIP_DT<=? AND MOVED<>'Y'`,
-    co, yr, excn, pt, cont, date || '9999-12-31');
+    FROM SLIP_DATA WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND MEMB_NO=? AND CONT_NO=? AND (COALESCE(?, '')='' OR CMD_CODE=?)
+      AND SLIP_DT<=? AND MOVED<>'Y'`,
+    co, yr, excn, pt, cont, cmd || '', cmd || '', date || '9999-12-31');
   const net = pos?.net || 0;
   if (net === 0) return err(res, 'No open position for this client/contract');
   const q = Math.min(Math.abs(+qty), Math.abs(net));
@@ -424,7 +430,8 @@ app.post('/api/positions/close', h(async (req, res) => {
   const book = await get(`SELECT DB_CODE FROM DYBK_PARM WHERE CO_CODE=? AND YR_CODE=? AND EXCN_CODE=? AND DB_CODE BETWEEN ? AND ? ORDER BY DB_CODE LIMIT 1`,
     co, yr, excn, String(base + 1), String(base + 9));
   const db = book?.DB_CODE || String(base);
-  const c = (await get(`SELECT CMD_TYPE, Tradable_Lot FROM CONT_MAST WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=?`, co, excn, cont)) || {};
+  const c = (await get(`SELECT CMD_TYPE, Tradable_Lot FROM CONT_MAST WHERE CO_CODE=? AND EXCN_CODE=? AND CONT_NO=? AND (COALESCE(?, '')='' OR CMD_CODE=?)
+    ORDER BY (CMD_TYPE LIKE 'OPT%') LIMIT 1`, co, excn, cont, cmd || '', cmd || '')) || {};
   const sr = ((await get(`SELECT MAX(SR_NO) m FROM SLIP_DATA WHERE CO_CODE=? AND YR_CODE=? AND DB_CODE=? AND EXCN_CODE=? AND SLIP_DT=?`,
     co, yr, db, excn, date))?.m || 0) + 1;
   await run(`INSERT INTO SLIP_DATA (CO_CODE,YR_CODE,DB_CODE,EXCN_CODE,CMD_TYPE,CMD_CODE,CONT_NO,SLIP_DT,STL_DATE,SR_NO,TRN_NO,BUY_SELL,MEMB_NO,

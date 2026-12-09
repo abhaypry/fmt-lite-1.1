@@ -161,7 +161,7 @@ export function ClientMaster({ ctx }: { ctx: Ctx }) {
         <div className="cm-top">
           <div className="fr" style={{ ['--lw' as any]: '110px' }}>
             <label>Client Code</label>
-            <div ref={codeRef}><Lookup value={rec.MEM_CODE ?? ''} rows={clients} codeKey="MEM_CODE" autoFocus width={150} title="Client List"
+            <div ref={codeRef}><Lookup value={rec.MEM_CODE ?? ''} rows={clients} codeKey="MEM_CODE" autoFocus free width={150} title="Client List"
               cols={[{ k: 'MEM_CODE', t: 'Code', w: 110 }, { k: 'MEM_NAME', t: 'Client Name' }, { k: 'SORT_NAME', t: 'Short Name', w: 120 }]}
               onChange={setCode} /></div>
             <label>Client Name</label>{inp('MEM_NAME', { maxLength: 60 })}

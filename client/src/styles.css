@@ -61,7 +61,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
-body { margin: 0; font-family: "Segoe UI", system-ui, Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
+body { margin: 0; font-family: "Inter Variable", "Segoe UI", system-ui, Arial, sans-serif; font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; background: var(--bg); color: var(--text); font-size: 13px; }
 a { color: var(--accent); }
 u.ak { text-decoration: underline; text-underline-offset: 2px; }
 
@@ -117,6 +117,12 @@ button.key:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 /* ---------- MDI shell ---------- */
 .shell { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; }
 
+/* amounts line up: same-width digits in grids, totals and number fields */
+.num, input.num, table.grid td, .prop td { font-variant-numeric: tabular-nums; }
+/* Alt-key letters: plain text until Alt is held (Windows style) */
+u.ak, button u { text-decoration: none; }
+body.alt-on u.ak, body.alt-on button u { text-decoration: underline; text-underline-offset: 2px; }
+
 /* ---------- Excel-style ribbon ---------- */
 .ribbon { position: relative; z-index: 40; background: var(--chrome); border-bottom: 1px solid var(--line); user-select: none; }
 .rb-tabs { display: flex; align-items: stretch; gap: 2px; height: 40px; padding: 0 8px; }
@@ -160,12 +166,19 @@ button.key:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 .rb-big:active:not(:disabled), .rb-sm:active:not(:disabled) { transform: none; }
 .rb-big:focus-visible, .rb-sm:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rb-big.exit .lb, .rb-sm.exit .lb { color: var(--bad); }
-.rb-split .rb-big { max-width: none; white-space: nowrap; }   /* keep "label ▾" on one line */
-/* split button: the button opens the default screen; the ▾ after the label opens the list */
-.rb-big .caret, .rb-sm .caret { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
-  width: 18px; height: 18px; margin-left: 3px; border-radius: 5px; color: var(--muted); transition: background .12s, color .12s; }
-.rb-big .caret:hover, .rb-sm .caret:hover, .rb-btnwrap.open .caret { background: var(--line); color: var(--text); }
-.rb-btnwrap.open .caret svg { transform: rotate(180deg); }
+/* split button, as FMT Pro's toolbar: one framed box = the button + a narrow arrow box joined to its right */
+.rb-split { display: flex; align-items: stretch; margin: 0 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.rb-split.sm { margin: 0; border-radius: 6px; }
+.rb-split .rb-big, .rb-split .rb-sm { border: none; border-radius: 7px 0 0 7px; }
+.rb-split .rb-big { max-width: none; white-space: nowrap; }
+.rb-arrow { display: flex; align-items: center; justify-content: center; width: 20px; min-width: 0; padding: 0; margin: 0;
+  border: none; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; background: transparent; box-shadow: none; color: var(--muted); }
+.rb-split.sm .rb-arrow { width: 18px; border-radius: 0 5px 5px 0; }
+.rb-arrow:hover:not(:disabled), .rb-split.open .rb-arrow { background: var(--surface2); color: var(--text); border-left-color: var(--line); }
+.rb-arrow:active:not(:disabled) { transform: none; }
+.rb-split:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.rb-split .rb-big:hover:not(:disabled), .rb-split .rb-sm:hover:not(:disabled) { border: none; }
+.rb-split.open .rb-arrow svg { transform: rotate(180deg); }
 
 /* icon tiles */
 .tile { --tone: #2f5bd3; display: inline-grid; place-items: center; flex: none; color: var(--tone);
@@ -251,7 +264,7 @@ table.grid th { position: sticky; top: 0; z-index: 1; background: var(--hdr); co
 table.grid td { padding: 4px 8px; border-bottom: 1px solid var(--line2); white-space: nowrap; }
 table.grid tbody tr:nth-child(even) td { background: var(--row-alt); }
 table.grid tbody tr:hover td { background: var(--accent-soft); }
-table.grid tr.sel td { background: var(--sel) !important; color: var(--sel-text); }
+table.grid > tbody > tr.sel > td { background: var(--sel) !important; color: var(--sel-text); }
 table.grid td.num, table.grid th.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.grid td.sr, table.grid th.sr { width: 38px; text-align: center; color: var(--muted); }
 table.grid td.inp { padding: 1px 2px; }
@@ -280,6 +293,7 @@ table.prop td input:focus, table.prop td select:focus { border-color: var(--acce
 .listmaster { display: grid; grid-template-columns: 300px 1fr; gap: 10px; align-items: start; }
 .listmaster .gwrap { height: 360px; }
 .pick-list tr { cursor: pointer; }
+.helplist { color: var(--text); }   /* a Help List opened from a grid cell sits inside the highlighted row */
 .panes3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .panes3 .gwrap { height: 300px; }
 .pane-cap { background: var(--hdr); color: var(--hdr-text); font-weight: 700; text-align: center; font-size: 12px; padding: 5px; border-radius: 6px 6px 0 0; border: 1px solid var(--line); border-bottom: none; }
@@ -367,6 +381,12 @@ h2.page { text-align: center; font-size: 19px; font-weight: 700; color: var(--ti
 .ft-foot .sp { flex: 1; }
 /* Daily Transaction grid: a code cell, the T letter, a line marked by Del. Item (FMT Pro shows ZZZZZZZZ) */
 .ft-grid td.inp input.code { text-transform: uppercase; }
+/* code cell + its Help List button (the list also opens on typing, F2 or double-click) */
+.codecell { display: inline-flex; align-items: center; gap: 1px; }
+.codecell .pick { min-height: 22px; padding: 0 5px; border: 1px solid transparent; background: transparent; color: var(--muted);
+  font-size: 11px; line-height: 1; cursor: pointer; border-radius: 3px; opacity: .55; }
+tr:hover .codecell .pick, .codecell:focus-within .pick { opacity: 1; border-color: var(--line); }
+.codecell .pick:hover { color: var(--accent); border-color: var(--accent); }
 .ft-grid td.tcol { text-align: center; font-weight: 700; color: var(--muted); }
 .ft-grid tr.del td { color: var(--bad); text-decoration: line-through; font-family: ui-monospace, Consolas, monospace; }
 .ft-grid tr.moved td { color: var(--muted); }

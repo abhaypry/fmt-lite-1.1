@@ -332,20 +332,21 @@ function Ribbon({ menu, onPick, right }: { menu: MenuNode[]; onPick: (v: string,
         <div className={'rb-items' + (compact ? ' compact' : '')}>
           {g.items.map((it, i) => {
             const id = tb.label + '|' + g.label + '|' + i;
-            // split button (as FMT Pro's toolbar): the button opens the first entry; the small ▾ after
-            // the label (or ↓ / Alt+↓ on the button) opens the list
+            // split button (as FMT Pro's toolbar): the button opens the first entry; the arrow box
+            // joined to its right (or ↓ on the button) opens the list
             const def = it.children?.[0];
             const toggle = () => setDrop(drop === id ? '' : id);
             return (
-              <div key={id} className={'rb-btnwrap' + (it.children ? ' rb-split' : '') + (drop === id ? ' open' : '')}>
+              <div key={id} className={'rb-btnwrap' + (it.children ? ' rb-split' : '') + (compact ? ' sm' : '') + (drop === id ? ' open' : '')}>
                 <button type="button" className={(compact ? 'rb-sm' : 'rb-big') + (it.view === '__exit' ? ' exit' : '')}
                   title={def ? def.label : it.label + (it.sc ? ` (${it.sc})` : '')} aria-haspopup={it.children ? 'menu' : undefined}
                   onKeyDown={e => { if (it.children && e.key === 'ArrowDown') { e.preventDefault(); toggle(); } }}
                   onClick={() => def ? pick(def.view || 'planned:' + def.label, def.label) : pick(it.view || 'planned:' + it.label, it.label)}>
                   <Tile name={iconFor(it.label)[0]} tone={iconFor(it.label)[1]} size={compact ? 'sm' : 'lg'} />
-                  <span className="lb">{it.label}{it.children && <span className="caret" role="button" aria-label={it.label + ' list'} title={it.label + ' list'}
-                    onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="chevron" size={12} /></span>}</span>
+                  <span className="lb">{it.label}</span>
                 </button>
+                {it.children && <button type="button" className="rb-arrow" tabIndex={-1} aria-label={it.label + ' list'} title={it.label + ' list'}
+                  aria-expanded={drop === id} onClick={toggle}><Icon name="chevron" size={12} /></button>}
                 {drop === id && it.children && <DropList items={it.children} onPick={pick} />}
               </div>
             );

@@ -1,6 +1,7 @@
 // FMT Lite 1.1 - report builders (maps to the original REPORTS menu).
 import { all, get } from './db.js';
-import { TRD } from './trades.js';
+import { TRD, contJoin } from './trades.js';
+const rateKey = (cmd, cont) => (cmd || '') + '|' + cont;
 
 const END = '9999-12-31';
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -8,10 +9,12 @@ const r2 = (n) => Math.round(n * 100) / 100;
 // latest close/cut/delivery rate on or before a date, for every contract of an exchange
 export async function latestRates(co, excn, upto) {
   const rows = await all(
-    `SELECT DISTINCT ON (CONT_NO) CONT_NO, CL_RATE, CUT_RATE, DEL_RATE FROM RATE_DATA
+    `SELECT DISTINCT ON (CMD_CODE, CONT_NO) CMD_CODE, CONT_NO, CL_RATE, CUT_RATE, DEL_RATE FROM RATE_DATA
       WHERE CO_CODE=? AND EXCN_CODE=? AND RATE_DATE<=?
-      ORDER BY CONT_NO, RATE_DATE DESC, ID DESC`, co, excn, upto || END);
-  return new Map(rows.map((r) => [r.CONT_NO, r]));
+      ORDER BY CMD_CODE, CONT_NO, RATE_DATE DESC, ID DESC`, co, excn, upto || END);
+  // keyed by symbol + contract: FMT Pro's contract number is the expiry date, shared by many symbols
+  const m = new Map(rows.map((r) => [rateKey(r.CMD_CODE, r.CONT_NO), r]));
+  return { get: (cont, cmd) => m.get(rateKey(cmd, cont)) || m.get(rateKey(null, cont)) };   // or a rate saved without a symbol
 }
 
 // Net Open Position ("Oliya") — open qty per client+contract from unsettled trades
@@ -23,7 +26,7 @@ export async function netOpenPosition(co, yr, excn, upto) {
             SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY*d.TRN_RATE*c.Tradable_Lot ELSE 0 END) "buyVal",
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY*d.TRN_RATE*c.Tradable_Lot ELSE 0 END) "selVal"
        FROM ${TRD} d
-       JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
+       ${contJoin('d', { inner: true })}
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
       GROUP BY d.PT_CODE, m.MEM_NAME, d.CMD_CODE, d.CONT_NO, c.CONT_NAME
@@ -38,7 +41,7 @@ export async function openPositions(co, yr, excn, upto) {
         SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY ELSE 0 END) "buyLots",
         SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY ELSE 0 END) "selLots"
       FROM ${TRD} d
-      JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
+      ${contJoin('d', { inner: true })}
       LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
       GROUP BY d.PT_CODE, m.MEM_NAME, d.CMD_CODE, d.CONT_NO, c.CONT_NAME, c.Tradable_Lot
@@ -46,7 +49,7 @@ export async function openPositions(co, yr, excn, upto) {
       ORDER BY d.PT_CODE, d.CONT_NO`, co, yr, excn, upto || END);
   const rates = await latestRates(co, excn, upto);
   return rows.map((r) => {
-    const rate = rates.get(r.CONT_NO) || {};
+    const rate = rates.get(r.CONT_NO, r.CMD_CODE) || {};
     return { ...r, netLots: r.buyLots - r.selLots, cutRate: rate.CUT_RATE || null, delRate: rate.DEL_RATE || null, clRate: rate.CL_RATE || null };
   });
 }
@@ -74,7 +77,7 @@ export async function optionList(co, yr, excn, upto) {
             SUM(CASE WHEN o.OP_SIGN='B' THEN o.OP_QTY*o.OP_PREM*COALESCE(c.Tradable_Lot,1) ELSE 0 END) "buyPrem",
             SUM(CASE WHEN o.OP_SIGN='S' THEN o.OP_QTY*o.OP_PREM*COALESCE(c.Tradable_Lot,1) ELSE 0 END) "selPrem"
        FROM OPTN_DATA o
-       LEFT JOIN CONT_MAST c ON c.CO_CODE=o.CO_CODE AND c.CONT_NO=o.CONT_NO AND c.EXCN_CODE=o.EXCN_CODE
+       ${contJoin('o', { option: true })}
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=o.CO_CODE AND m.MEM_CODE=o.PT_CODE
       WHERE o.CO_CODE=? AND o.YR_CODE=? AND o.EXCN_CODE=? AND o.TRN_DATE<=? AND o.MOVED<>'Y'
       GROUP BY o.PT_CODE, o.CONT_NO, o.STRIKE, o.OPT_TYPE
@@ -89,7 +92,7 @@ export async function optionDiary(co, yr, excn, pt) {
   return (await all(
     `SELECT o.*, m.MEM_NAME, c.CONT_NAME, COALESCE(c.Tradable_Lot,1) lot
        FROM OPTN_DATA o
-       LEFT JOIN CONT_MAST c ON c.CO_CODE=o.CO_CODE AND c.CONT_NO=o.CONT_NO AND c.EXCN_CODE=o.EXCN_CODE
+       ${contJoin('o', { option: true })}
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=o.CO_CODE AND m.MEM_CODE=o.PT_CODE
       WHERE ${w.join(' AND ')} ORDER BY o.TRN_DATE, o.ID`, ...p))
     .map((r) => ({ ...r, premVal: r.OP_QTY * r.OP_PREM * r.lot }));
@@ -247,7 +250,7 @@ export async function contractBook(co, yr, excn, upto, segment) {
   if (segment) { w.push('d.SEGMENT=?'); p.push(segment); }
   return (await all(`SELECT d.*, m.MEM_NAME, c.CONT_NAME, COALESCE(c.Tradable_Lot,1) lot
        FROM ${TRD} d
-       LEFT JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
+       ${contJoin('d')}
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE ${w.join(' AND ')} ORDER BY d.TRN_DATE, d.ID`, ...p))
     .map((r) => ({ ...r, value: r.TRN_QTY * r.TRN_RATE * r.lot }));
@@ -264,7 +267,7 @@ export async function netClearing(co, yr, excn, upto) {
             SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY*d.TRN_RATE ELSE 0 END) "buyRateQ",
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY*d.TRN_RATE ELSE 0 END) "selRateQ"
        FROM ${TRD} d
-       JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
+       ${contJoin('d', { inner: true })}
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE d.CO_CODE=? AND d.YR_CODE=? AND d.EXCN_CODE=? AND d.TRN_DATE<=? AND d.MOVED<>'Y'
       GROUP BY d.PT_CODE, m.MEM_NAME, d.CMD_CODE, d.CONT_NO, c.CONT_NAME, c.Tradable_Lot
@@ -273,7 +276,7 @@ export async function netClearing(co, yr, excn, upto) {
   const rates = await latestRates(co, excn, end);
   return rows.map((r) => {
     const net = r.buyLots - r.selLots;
-    const rate = rates.get(r.CONT_NO);
+    const rate = rates.get(r.CONT_NO, r.CMD_CODE);
     const clRate = rate ? rate.CL_RATE : null;
     const avg = net > 0 ? (r.buyLots ? r.buyRateQ / r.buyLots : 0) : (r.selLots ? r.selRateQ / r.selLots : 0);
     const mtm = clRate != null ? r2(Math.abs(net) * (clRate - avg) * (net > 0 ? 1 : -1) * r.lot) : null;
@@ -325,7 +328,7 @@ export async function turnover(co, yr, excn, upto) {
             SUM(CASE WHEN d.TRN_SIGN='B' THEN d.TRN_QTY*d.TRN_RATE*COALESCE(c.Tradable_Lot,1) ELSE 0 END) "buyTO",
             SUM(CASE WHEN d.TRN_SIGN='S' THEN d.TRN_QTY*d.TRN_RATE*COALESCE(c.Tradable_Lot,1) ELSE 0 END) "selTO"
        FROM ${TRD} d
-       JOIN CONT_MAST c ON c.CO_CODE=d.CO_CODE AND c.CONT_NO=d.CONT_NO AND c.EXCN_CODE=d.EXCN_CODE
+       ${contJoin('d', { inner: true })}
        LEFT JOIN MEMB_MAST m ON m.CO_CODE=d.CO_CODE AND m.MEM_CODE=d.PT_CODE
       WHERE ${w.join(' AND ')}
       GROUP BY d.PT_CODE ORDER BY d.PT_CODE`, ...p);

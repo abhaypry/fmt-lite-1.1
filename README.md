@@ -59,6 +59,22 @@ recovered from the header (XOR of the bytes at offset `0x42` with the fixed Jet 
 and the schema was read read-only via 32-bit `Microsoft.Jet.OLEDB.4.0`. The 82 data tables and the
 180-row `MENU_DSGN` menu tree were the blueprint for this re-build. No original file was written to.
 
+### Importing a company from FMT Pro
+```powershell
+npm run import:fmtpro -- --mdb "C:\path\to\FMT Pro\data\FEX0126.mdb"
+```
+Copies the `.mdb` (and `CoPrm.MDB` next to it) to a temp folder, reads the copy with 32-bit
+PowerShell + Jet (`dev/fmtpro/export-mdb.ps1`, Windows only) and loads the company into the database
+in `FMT_DB_URL` (default: the local one of `npm run db`, which must be running). The company is
+replaced as a whole, so it can be run again. Options: `--co` (target company code), `--yr` (year).
+
+Moved over: company / year / software set-up, exchanges, instrument types, all symbols and
+contracts, clients with brokerage detail, balance-sheet groups, day books, tax masters, ledger and
+settlement parameters, parameter lists, rate register, every trade slip and the ledger. Trades FMT
+Pro has billed stay settled and its settlement journal stays in the ledger, so balances match FMT Pro.
+Note FMT Pro's contract number is the expiry date (`2026-08-05`), shared by many symbols: a contract
+is always symbol + contract number, and a symbol is exchange + instrument type + code.
+
 ---
 
 ## 3. Daily workflow

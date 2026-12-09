@@ -75,7 +75,7 @@ export function MasterGrid({ table, ctx }: { table: string; ctx: Ctx }) {
     }
     const prev = headKeys.slice(0, i);
     const r = rows.filter(x => prev.every(p => !rec[p] || String(x[p]) === String(rec[p])));
-    return <Lookup value={rec[k] ?? ''} rows={r} codeKey={k} nameKey={k === recKey ? nameField : undefined} autoFocus={i === 0}
+    return <Lookup value={rec[k] ?? ''} rows={r} codeKey={k} nameKey={k === recKey ? nameField : undefined} autoFocus={i === 0} free={k === recKey}
       title={f.label} width={140} onChange={v => setHead(k, v)}
       cols={[{ k, t: f.label, w: 140 }, ...(nameField ? [{ k: nameField, t: 'Name' }] : [])]} />;
   }

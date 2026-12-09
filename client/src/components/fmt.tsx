@@ -159,16 +159,32 @@ export function CmdBar({ onSave, onCancel, onDelete, canSave = true, canDelete =
 export interface HelpCol { k: string; t: string; w?: number; num?: boolean }
 export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, initial = '' }:
   { title?: string; cols: HelpCol[]; rows: any[]; onPick: (r: any) => void; onClose: () => void; initial?: string }) {
+  // FMT Pro: the whole list stays in view, sorted on its first column; what is typed
+  // moves the cursor to the first row that starts with it (a seek, not a filter)
   const [q, setQ] = useState(initial);
   const [sel, setSel] = useState(0);
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
   const list = useMemo(() => {
+    const k = cols[0]?.k;
+    return k ? [...rows].sort((a, b) => String(a[k] ?? '').localeCompare(String(b[k] ?? ''), undefined, { numeric: true })) : rows;
+  }, [rows, cols]);
+  useEffect(() => {
     const s = q.trim().toLowerCase();
-    return s ? rows.filter(r => cols.some(c => String(r[c.k] ?? '').toLowerCase().includes(s))) : rows;
-  }, [q, rows, cols]);
-  useEffect(() => setSel(0), [q]);
+    if (!s) return;
+    const txt = (r: any, k: string) => String(r[k] ?? '').toLowerCase();
+    let i = list.findIndex(r => txt(r, cols[0].k).startsWith(s));
+    if (i < 0) i = list.findIndex(r => cols.some(c => txt(r, c.k).startsWith(s)));
+    if (i < 0) i = list.findIndex(r => cols.some(c => txt(r, c.k).includes(s)));
+    if (i >= 0) setSel(i);
+  }, [q, list, cols]);
+  useEffect(() => { bodyRef.current?.rows[sel]?.scrollIntoView({ block: 'nearest' }); }, [sel]);
   function key(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel(s => Math.min(s + 1, list.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(s => Math.max(s - 1, 0)); }
+    else if (e.key === 'PageDown') { e.preventDefault(); setSel(s => Math.min(s + 10, list.length - 1)); }
+    else if (e.key === 'PageUp') { e.preventDefault(); setSel(s => Math.max(s - 10, 0)); }
+    else if (e.key === 'Home' && e.ctrlKey) { e.preventDefault(); setSel(0); }
+    else if (e.key === 'End' && e.ctrlKey) { e.preventDefault(); setSel(list.length - 1); }
     else if (e.key === 'Enter') { e.preventDefault(); if (list[sel]) onPick(list[sel]); }
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
   }
@@ -180,14 +196,14 @@ export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, ini
           <div className="gwrap">
             <table className="grid pick-list">
               <thead><tr>{cols.map(c => <th key={c.k} className={c.num ? 'num' : ''} style={{ width: c.w }}>{c.t}</th>)}</tr></thead>
-              <tbody>
+              <tbody ref={bodyRef}>
                 {list.map((r, i) => <tr key={i} className={i === sel ? 'sel' : ''} onMouseEnter={() => setSel(i)} onClick={() => onPick(r)}>
                   {cols.map(c => <td key={c.k} className={c.num ? 'num' : ''}>{String(r[c.k] ?? '')}</td>)}</tr>)}
                 {!list.length && <tr className="empty"><td colSpan={cols.length}>Nothing to show</td></tr>}
               </tbody>
             </table>
           </div>
-          <input className="search" autoFocus placeholder="Type to search · ↑ ↓ to move · Enter to pick · Esc to close" value={q} onChange={e => setQ(e.target.value)} onKeyDown={key} />
+          <input className="search" autoFocus placeholder="Type to seek · ↑ ↓ to move · Enter to pick · Esc to close" value={q} onChange={e => setQ(e.target.value)} onKeyDown={key} />
         </div>
       </div>
     </div>
@@ -195,21 +211,39 @@ export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, ini
 }
 
 /* ---- Code field + F2 lookup + read-only name (the FMT pattern) ---- */
-export function Lookup({ value, onChange, rows, codeKey, nameKey, cols, title, width = 110, autoFocus, readOnly, f4, placeholder }:
+/* FMT Pro: Enter on a blank code, or on one that is not in the list, opens the Help
+   List seeking what was typed; a known code moves on. After a pick the cursor stays on
+   the field (Enter again moves on). `blank`: a blank code is allowed (e.g. "all");
+   `free`: a new code is allowed (the code field of a master). */
+export function Lookup({ value, onChange, rows, codeKey, nameKey, cols, title, width = 110, autoFocus, readOnly, f4, placeholder, blank, free }:
   { value: string; onChange: (code: string, row?: any) => void; rows: any[]; codeKey: string; nameKey?: string;
-    cols?: HelpCol[]; title?: string; width?: number; autoFocus?: boolean; readOnly?: boolean; f4?: () => void; placeholder?: string }) {
-  const [open, setOpen] = useState(false);
+    cols?: HelpCol[]; title?: string; width?: number; autoFocus?: boolean; readOnly?: boolean; f4?: () => void; placeholder?: string;
+    blank?: boolean; free?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const find = (v: string) => rows.find(r => String(r[codeKey]).toUpperCase() === v.toUpperCase());
   const row = rows.find(r => String(r[codeKey]) === String(value));
   const columns = cols || [{ k: codeKey, t: 'Code', w: 110 }, ...(nameKey ? [{ k: nameKey, t: 'Name' }] : [])];
+  const refocus = () => { const go = () => { ref.current?.focus(); ref.current?.select(); }; go(); setTimeout(go, 0); };
   return (
     <div className="fx">
-      <input className="code" style={{ width }} value={value ?? ''} autoFocus={autoFocus} readOnly={readOnly} placeholder={placeholder}
-        onChange={e => { const v = e.target.value.toUpperCase(); onChange(v, rows.find(r => String(r[codeKey]).toUpperCase() === v)); }}
-        onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); setOpen(true); } if (e.key === 'F4' && f4) { e.preventDefault(); f4(); } }} />
-      {!readOnly && <button type="button" className="key" title="F2 — Help List" onClick={() => setOpen(true)}>F2</button>}
-      {f4 && <button type="button" className="key f4" title="F4 — New" onClick={f4}>F4</button>}
+      <input ref={ref} className="code" style={{ width }} value={value ?? ''} autoFocus={autoFocus} readOnly={readOnly} placeholder={placeholder}
+        onChange={e => { const v = e.target.value.toUpperCase(); onChange(v, find(v)); }}
+        onDoubleClick={() => { if (!readOnly) setOpen(''); }}
+        onKeyDown={e => {
+          if (readOnly) return;
+          if (e.key === 'F2') { e.preventDefault(); setOpen(value || ''); return; }
+          if (e.key === 'F4' && f4) { e.preventDefault(); f4(); return; }
+          if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey) return;
+          const v = (value || '').trim();
+          if (!v ? blank : (find(v) || free)) return;          // let Enter move on
+          e.preventDefault(); setOpen(v);
+        }} />
+      {!readOnly && <button type="button" className="key" tabIndex={-1} title="F2 — Help List" onClick={() => setOpen('')}>F2</button>}
+      {f4 && <button type="button" className="key f4" tabIndex={-1} title="F4 — New" onClick={f4}>F4</button>}
       {nameKey && <input className="name ro" readOnly tabIndex={-1} value={row ? String(row[nameKey] ?? '') : ''} />}
-      {open && <HelpList title={title} cols={columns} rows={rows} onClose={() => setOpen(false)} onPick={r => { onChange(String(r[codeKey]), r); setOpen(false); }} />}
+      {open != null && <HelpList title={title} cols={columns} rows={rows} initial={open} onClose={() => { setOpen(null); refocus(); }}
+        onPick={r => { onChange(String(r[codeKey]), r); setOpen(null); refocus(); }} />}
     </div>
   );
 }

@@ -14,6 +14,15 @@ export const TRD = `(SELECT ID, CO_CODE, YR_CODE, DB_CODE, EXCN_CODE, CMD_TYPE, 
     CASE SLIP_TYPE WHEN 'C' THEN 'C' WHEN 'K' THEN 'O' WHEN 'D' THEN 'D' ELSE 'R' END AS trn_type
   FROM SLIP_DATA)`;
 
+/* The contract of a trade / rate / option row (alias a) as `c`. FMT Pro's contract number is
+   the expiry date (2026-08-05), so many symbols share it: the symbol is part of the match, and
+   of a symbol's futures and options contracts (FUTSTK / OPTSTK) the row's own type comes first. */
+export const contJoin = (a, { inner = false, option = false } = {}) =>
+  `${inner ? '' : 'LEFT '}JOIN LATERAL (SELECT * FROM CONT_MAST k WHERE k.CO_CODE=${a}.CO_CODE AND k.EXCN_CODE=${a}.EXCN_CODE
+     AND k.CONT_NO=${a}.CONT_NO AND (COALESCE(${a}.CMD_CODE, '')='' OR k.CMD_CODE=${a}.CMD_CODE)
+     ORDER BY ${option ? "(k.CMD_TYPE LIKE 'OPT%') DESC" : `(k.CMD_TYPE IS NOT DISTINCT FROM ${a}.CMD_TYPE) DESC, (k.CMD_TYPE LIKE 'OPT%')`}, k.CMD_CODE
+     LIMIT 1) c ON TRUE`;
+
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const r4 = (n) => Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
 const num = (v) => (v === '' || v == null || Number.isNaN(+v) ? null : +v);
@@ -117,8 +126,9 @@ export async function saveDay({ co, yr, db, excn, date, lines, user }) {
     const old = await all(`SELECT MOVED, ADD_USID, ADD_DATE FROM SLIP_DATA WHERE ${dayWhere}`, ...args);
     if (old.some((r) => r.MOVED === 'Y')) throw new Error('This day is settled; roll back the settlement first');
     await run(`DELETE FROM SLIP_DATA WHERE ${dayWhere}`, ...args);
-    const conts = new Map((await all(`SELECT CONT_NO, CMD_CODE, CMD_TYPE, Tradable_Lot FROM CONT_MAST WHERE CO_CODE=? AND EXCN_CODE=?`, co, excn))
-      .map((c) => [c.CONT_NO, c]));
+    // futures contracts by symbol + contract number (FMT Pro's contract number is the expiry date)
+    const conts = new Map((await all(`SELECT CONT_NO, CMD_CODE, CMD_TYPE, Tradable_Lot FROM CONT_MAST WHERE CO_CODE=? AND EXCN_CODE=?
+      ORDER BY (CMD_TYPE LIKE 'OPT%') DESC`, co, excn)).map((c) => [c.CMD_CODE + '|' + c.CONT_NO, c]));
     const rule = brokRules();
     const added = old[0] || { ADD_USID: user, ADD_DATE: stamp() };
     const edit = old.length ? [user, stamp()] : [null, null];
@@ -129,7 +139,7 @@ export async function saveDay({ co, yr, db, excn, date, lines, user }) {
     let n = 0;
     for (const l of clean) {
       n += 1;
-      const c = conts.get(l.CONT_NO) || {};
+      const c = conts.get((l.CMD_CODE || '') + '|' + l.CONT_NO) || {};
       const lot = kind.eq ? 1 : (c.Tradable_Lot || 1);
       const qty = num(l.QTY), rate = num(l.RATE);
       const cmd = kind.eq ? l.CONT_NO : (c.CMD_CODE || l.CMD_CODE);
