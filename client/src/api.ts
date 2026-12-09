@@ -3,7 +3,16 @@ export interface Ctx { co: string; yr: string; user: string; }
 // API base: '' in local dev (Vite proxies /api), the Supabase functions URL on GitHub Pages.
 export const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 export const apiUrl = (u: string) => API_BASE + u;
-export const token = (): string => { try { return JSON.parse(sessionStorage.getItem('fmt_user') || 'null')?.token || ''; } catch { return ''; } };
+// Session: sessionStorage, or localStorage when "Remember me" was ticked at login (stays signed in on this device)
+export const session = {
+  store: (): Storage => (localStorage.getItem('fmt_user') ? localStorage : sessionStorage),
+  get: (k: string) => { try { return JSON.parse(session.store().getItem(k) || 'null'); } catch { return null; } },
+  set: (k: string, v: any) => session.store().setItem(k, JSON.stringify(v)),
+  remove: (k: string) => session.store().removeItem(k),
+  login: (u: any, remember: boolean) => { session.clear(); (remember ? localStorage : sessionStorage).setItem('fmt_user', JSON.stringify(u)); },
+  clear: () => { sessionStorage.clear(); localStorage.removeItem('fmt_user'); localStorage.removeItem('fmt_ctx'); },
+};
+export const token = (): string => session.get('fmt_user')?.token || '';
 
 async function req(method: string, url: string, body?: any) {
   const headers: Record<string, string> = {};
@@ -16,7 +25,7 @@ async function req(method: string, url: string, body?: any) {
   catch { throw new Error('Cannot reach the FMT server — check your internet connection'); }
   const j = await r.json().catch(() => ({ ok: false, error: `Server error (${r.status})` }));
   if (r.status === 401 && t && url !== '/api/login') {   // session expired → back to login
-    sessionStorage.clear(); location.reload();
+    session.clear(); location.reload();
   }
   if (!j.ok) throw new Error(j.error || 'Request failed');
   return j.data;
@@ -27,7 +36,7 @@ export const api = {
   post: (u: string, b: any) => req('POST', u, b),
   del: (u: string) => req('DELETE', u),
 
-  login: (user: string, pass: string) => req('POST', '/api/login', { user, pass }),
+  login: (user: string, pass: string, remember = false) => req('POST', '/api/login', { user, pass, remember }),
   companies: () => req('GET', '/api/companies'),
   createCompany: (b: any) => req('POST', '/api/companies', b),
   years: (co: string) => req('GET', `/api/years?co=${co}`),

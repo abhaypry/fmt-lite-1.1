@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, Ctx } from './api';
+import { api, Ctx, session } from './api';
 import { MENU, MenuNode, TOOLBAR1, TOOLBAR2, ToolBtn } from './menu';
 import { WinCtx, enterToNext } from './components/fmt';
 import { Icon, Tile, iconFor } from './components/Icons';
@@ -20,21 +20,21 @@ function ThemeBtn({ theme, toggle }: { theme: string; toggle: () => void }) {
 export default function App() {
   const [theme, toggle] = useTheme();
   const mobile = useMobile();
-  const [user, setUser] = useState<any>(() => JSON.parse(sessionStorage.getItem('fmt_user') || 'null'));
-  const [ctx, setCtx] = useState<Ctx | null>(() => JSON.parse(sessionStorage.getItem('fmt_ctx') || 'null'));
+  const [user, setUser] = useState<any>(() => session.get('fmt_user'));
+  const [ctx, setCtx] = useState<Ctx | null>(() => session.get('fmt_ctx'));
   const [companies, setCompanies] = useState<any[] | null>(null); // null = not loaded yet
   useEffect(() => { if (user) api.companies().then(setCompanies).catch(() => {}); }, [user]);
 
   const themeBtn = <ThemeBtn theme={theme} toggle={toggle} />;
   // login / company screens: phone status bar takes the header colour
   useEffect(() => { if (mobile && !(user && ctx)) syncBars('--appbar', '--bg'); }, [mobile, user, ctx, theme]);
-  if (!user) return <Login themeBtn={themeBtn} onDone={u => { setUser(u); sessionStorage.setItem('fmt_user', JSON.stringify(u)); }} />;
+  if (!user) return <Login themeBtn={themeBtn} onDone={(u, remember) => { session.login(u, remember); setUser(u); }} />;
   if (!ctx) return <PickCompany themeBtn={themeBtn} user={user} companies={companies}
     onCreated={() => api.companies().then(setCompanies)}
-    onExit={() => { sessionStorage.clear(); setUser(null); }}
-    onDone={c => { setCtx(c); sessionStorage.setItem('fmt_ctx', JSON.stringify(c)); }} />;
-  const onLogout = () => { sessionStorage.clear(); setUser(null); setCtx(null); };
-  const onSwitch = () => { sessionStorage.removeItem('fmt_ctx'); setCtx(null); };
+    onExit={() => { session.clear(); setUser(null); }}
+    onDone={c => { setCtx(c); session.set('fmt_ctx', c); }} />;
+  const onLogout = () => { session.clear(); setUser(null); setCtx(null); };
+  const onSwitch = () => { session.remove('fmt_ctx'); setCtx(null); };
   if (mobile) return <MobileShell user={user} ctx={ctx} companies={companies || []} theme={theme} toggleTheme={toggle}
     onLogout={onLogout} onSwitch={onSwitch} />;
   return <Shell themeBtn={themeBtn} user={user} ctx={ctx} companies={companies || []} onLogout={onLogout} onSwitch={onSwitch} />;
@@ -50,14 +50,15 @@ function SplashSide({ children }: { children?: any }) {
     </div>
   );
 }
-function Login({ onDone, themeBtn }: { onDone: (u: any) => void; themeBtn: any }) {
+function Login({ onDone, themeBtn }: { onDone: (u: any, remember: boolean) => void; themeBtn: any }) {
   const [u, setU] = useState('Administrator');
   const [p, setP] = useState('');
+  const [remember, setRemember] = useState(() => localStorage.getItem('fmt_remember') !== 'N');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   async function go(e: any) {
     e.preventDefault(); setErr(''); setBusy(true);
-    try { onDone(await api.login(u, p)); } catch (ex: any) { setErr(ex.message); } finally { setBusy(false); }
+    try { localStorage.setItem('fmt_remember', remember ? 'Y' : 'N'); onDone(await api.login(u, p, remember), remember); } catch (ex: any) { setErr(ex.message); } finally { setBusy(false); }
   }
   return (
     <div className="splash">
@@ -70,6 +71,7 @@ function Login({ onDone, themeBtn }: { onDone: (u: any) => void; themeBtn: any }
             <div className="kv">
               <label>User Id / Name</label><input value={u} onChange={e => setU(e.target.value)} autoFocus />
               <label>Password</label><input type="password" value={p} onChange={e => setP(e.target.value)} />
+              <span /><label className="remember"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember me on this device</label>
             </div>
             {err && <div className="err" style={{ marginLeft: 132 }}>{err}</div>}
             <div className="right" style={{ marginTop: 18 }}>

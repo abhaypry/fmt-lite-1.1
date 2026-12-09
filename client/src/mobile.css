@@ -134,7 +134,6 @@ html.m table.grid th { padding: 9px 10px; }
 html.m table.grid td { padding: 9px 10px; }
 html.m table.grid td.inp { padding: 2px 3px; }
 html.m table.grid td.inp input, html.m table.grid td.inp select { min-height: 40px; }
-html.m .codecell .pick { display: none; }   /* tap the cell itself opens the list */
 html.m .ft-foot { flex-wrap: wrap; }
 html.m .ft-foot > table.grid.ft-tot { width: 100%; }
 html.m .ft-foot .sp { display: none; }
@@ -201,3 +200,40 @@ html.m .m-only { display: inline-flex !important; }
 html.m .d-only { display: none !important; }
 html.m .ft-names button { gap: 0; }
 html.m tr.idle td.muted { white-space: normal; }
+html.m .kv > label.remember { margin-top: 12px; font-size: 14.5px; }
+
+/* wide grids as cards (mobile.tsx cardGrids): one card per row, column title above each value */
+html.m .gwrap:has(> table.mcard) { max-height: none !important; height: auto; border: none; background: transparent; overflow: visible; }
+html.m .listmaster .gwrap:has(> table.mcard), html.m .panes3 .gwrap:has(> table.mcard) { max-height: 60vh !important; overflow-y: auto; }
+html.m table.grid.mcard { display: block; width: 100%; }
+html.m table.grid.mcard thead { display: none; }
+html.m table.grid.mcard tbody { display: flex; flex-direction: column; gap: 8px; }
+html.m table.grid.mcard tbody > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; padding: 8px 10px 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px #0f172a0d; }
+html.m table.grid.mcard tbody > tr > td { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: 3px 0;
+  border: none; background: transparent !important; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+html.m table.grid.mcard tbody > tr > td::before { content: attr(data-l); font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+html.m table.grid.mcard tbody > tr > td[data-l=""]::before { display: none; }
+html.m table.grid.mcard tbody > tr > td.sr { grid-column: 1 / -1; flex-direction: row; gap: 4px; font-weight: 700; color: var(--muted);
+  padding-bottom: 4px; border-bottom: 1px solid var(--line2); margin-bottom: 2px; }
+html.m table.grid.mcard tbody > tr > td.sr::before { content: '#'; font-size: inherit; margin: 0; }
+html.m table.grid.mcard tbody > tr > td[colspan] { grid-column: 1 / -1; }
+html.m table.grid.mcard tbody > tr > td.inp { padding: 2px 0; }
+html.m table.grid.mcard td.inp input, html.m table.grid.mcard td.inp select, html.m table.grid.mcard .codecell { width: 100% !important; }
+html.m table.grid.mcard td.inp input, html.m table.grid.mcard td.inp select { border-color: var(--line); background: var(--surface2, var(--surface)); }
+html.m table.grid.mcard tbody > tr.sel { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+html.m table.grid.mcard tbody > tr.sel > td.sr { color: var(--accent); }
+html.m table.grid.mcard tbody > tr.totrow { background: var(--hdr); }
+html.m table.grid.mcard tbody > tr.totrow > td, html.m table.grid.mcard tbody > tr.totrow > td::before { color: var(--hdr-text); }
+html.m table.grid.mcard tbody > tr:empty { display: none; }
+
+/* screens whose two-pane layouts were wider than the phone */
+html.m .listmaster > *, html.m .split > *, html.m .cols > *, html.m .panes3 > *, html.m .cm-top > *, html.m .cm-contact > * { min-width: 0; }
+html.m .btnbar { max-width: 100vw; box-sizing: border-box; }
+html.m table.grid.mcard tbody > tr > td { min-width: 0 !important; }
+html.m table.grid.mcard td .fx { flex-wrap: nowrap; }
+html.m table.grid.mcard td .fx > input.code { flex: 1 1 auto; min-width: 0; width: auto !important; }
+html.m .cm-dates { flex-wrap: wrap; }
+html.m .cm-dates > * { flex: 1 1 auto; min-width: 0; }
+html.m table.grid.mcard td .fx > button { flex: none; white-space: nowrap; }
+@media print { html.m .paper { zoom: 1 !important; } }

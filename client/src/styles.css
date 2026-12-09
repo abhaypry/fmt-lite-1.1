@@ -109,6 +109,7 @@ button.key:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 .splash-main { padding: 26px 30px; }
 .dlg-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--title); font-size: 14px; margin-bottom: 16px; }
 .kv { display: grid; grid-template-columns: 120px 1fr; gap: 10px 12px; align-items: center; }
+.kv > label.remember { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--text); text-align: left; cursor: pointer; }
 .kv > label { text-align: right; }
 .err { color: var(--bad); font-size: 12px; margin: 8px 0; }
 .ok { color: var(--good); font-size: 12px; margin: 8px 0; }
@@ -383,10 +384,6 @@ h2.page { text-align: center; font-size: 19px; font-weight: 700; color: var(--ti
 .ft-grid td.inp input.code { text-transform: uppercase; }
 /* code cell + its Help List button (the list also opens on typing, F2 or double-click) */
 .codecell { display: inline-flex; align-items: center; gap: 1px; }
-.codecell .pick { min-height: 22px; padding: 0 5px; border: 1px solid transparent; background: transparent; color: var(--muted);
-  font-size: 11px; line-height: 1; cursor: pointer; border-radius: 3px; opacity: .55; }
-tr:hover .codecell .pick, .codecell:focus-within .pick { opacity: 1; border-color: var(--line); }
-.codecell .pick:hover { color: var(--accent); border-color: var(--accent); }
 .ft-grid td.tcol { text-align: center; font-weight: 700; color: var(--muted); }
 .ft-grid tr.del td { color: var(--bad); text-decoration: line-through; font-family: ui-monospace, Consolas, monospace; }
 .ft-grid tr.moved td { color: var(--muted); }

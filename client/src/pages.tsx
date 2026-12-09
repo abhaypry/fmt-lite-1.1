@@ -119,7 +119,7 @@ const fields = (el: Element | null | undefined) => Array.from(el?.querySelectorA
 /* A code cell of the grid, as in FMT Pro: what is typed goes into the cell; Enter on a
    blank code, or one not in the list, opens the Help List seeking what was typed; Enter
    on a known code moves on. After a pick the cursor stays on the cell (Enter again moves
-   on). F2, double-click and ▾ open the list too. */
+   on). F2 and double-click open the list too (tap on a phone). */
 function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, readOnly, empty }:
   { value?: string; rows: any[]; codeKey: string; cols: HelpCol[]; title: string; onChange: (v: string, row?: any) => void; width?: number;
     onDone?: (el: HTMLInputElement, row: any) => boolean | void; readOnly?: boolean; empty?: string }) {
@@ -144,7 +144,6 @@ function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, on
         if (!row) { setHelp(v); return; }
         done(row);
       }} />
-    {!readOnly && <button type="button" className="pick" tabIndex={-1} title="Help List (Enter / F2)" onClick={() => setHelp('')}>▾</button>}
     {help != null && <HelpList title={title} cols={cols} rows={rows} initial={help} empty={empty}
       onClose={() => { setHelp(null); refocus(); }}
       onPick={r => { setHelp(null); onChange(String(r[codeKey]), r); refocus(); }} />}
@@ -421,8 +420,8 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
         <span>{cl && !cl.del ? nameOf(single ? cl.PT : cl.SELLER) : ''}</span>
         <span>{cl && !cl.del && !single ? nameOf(cl.BUYER) : ''}</span>
         <span>{cl && !cl.del ? contOf(cl.CONT_NO, cl.CMD_CODE)?.CONT_NAME || '' : ''}</span>
-        <button type="button" className="sm" disabled={ro} onClick={() => nextLine(cur)}>Sa<u className="ak">v</u>e Item</button>
-        <button type="button" className="sm" disabled={ro || !cl} onClick={delItem}>Del. <u className="ak">I</u>tem</button>
+        <button type="button" className="sm" disabled={ro} onClick={() => nextLine(cur)}><span>Sa<u className="ak">v</u>e Item</span></button>
+        <button type="button" className="sm" disabled={ro || !cl} onClick={delItem}><span>Del. <u className="ak">I</u>tem</span></button>
       </div>
       <div className="ft-foot">
         <table className="grid ft-tot ft-own">

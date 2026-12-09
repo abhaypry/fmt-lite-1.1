@@ -37,13 +37,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// ---------- session token (HMAC signed, 12 h) ----------
+// ---------- session token (HMAC signed, 12 h; 30 days with "Remember me") ----------
 const SECRET = env('FMT_SECRET') || env('SUPABASE_SERVICE_ROLE_KEY') || 'fmt-local-dev-secret';
-const TTL = 12 * 3600 * 1000;
+const TTL = 12 * 3600 * 1000, TTL_REMEMBER = 30 * 24 * 3600 * 1000;
 const b64u = (s) => Buffer.from(s).toString('base64url');
 const mac = (s) => createHmac('sha256', SECRET).update(s).digest('base64url');
-function sign(user) {
-  const body = b64u(JSON.stringify({ u: user.US_CODE, exp: Date.now() + TTL }));
+function sign(user, remember) {
+  const body = b64u(JSON.stringify({ u: user.US_CODE, exp: Date.now() + (remember ? TTL_REMEMBER : TTL) }));
   return `${body}.${mac(body)}`;
 }
 function verify(token) {
@@ -67,11 +67,11 @@ app.get('/api/health', (_req, res) => ok(res, { up: true }));
 
 // ---------- auth (USER_MAST) ----------
 app.post('/api/login', h(async (req, res) => {
-  const { user, pass } = req.body || {};
+  const { user, pass, remember } = req.body || {};
   const u = await get(`SELECT * FROM USER_MAST WHERE US_CODE=? OR US_NAME=?`, user, user);
   if (!u || u.PASS_WORD !== pass) return err(res, 'Invalid user id or password', 401);
   if (u.STATUS !== 'A') return err(res, 'User is disabled', 403);
-  ok(res, { US_CODE: u.US_CODE, US_NAME: u.US_NAME, US_LEVEL: u.US_LEVEL, US_GROUP: u.US_GROUP, token: sign(u) });
+  ok(res, { US_CODE: u.US_CODE, US_NAME: u.US_NAME, US_LEVEL: u.US_LEVEL, US_GROUP: u.US_GROUP, token: sign(u, !!remember) });
 }));
 
 // ---------- company / year context ----------

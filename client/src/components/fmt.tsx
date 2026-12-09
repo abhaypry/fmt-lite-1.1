@@ -241,7 +241,9 @@ export function Lookup({ value, onChange, rows, codeKey, nameKey, cols, title, w
         }} />
       {!readOnly && <button type="button" className="key" tabIndex={-1} title="F2 — Help List" onClick={() => setOpen('')}>F2</button>}
       {f4 && <button type="button" className="key f4" tabIndex={-1} title="F4 — New" onClick={f4}>F4</button>}
-      {nameKey && <input className="name ro" readOnly tabIndex={-1} value={row ? String(row[nameKey] ?? '') : ''} />}
+      {/* name box, left out when the name only repeats the code (exchange NSE : NSE) */}
+      {nameKey && !(row && String(row[nameKey] ?? '').trim().toUpperCase() === String(value ?? '').trim().toUpperCase()) &&
+        <input className="name ro" readOnly tabIndex={-1} value={row ? String(row[nameKey] ?? '') : ''} />}
       {open != null && <HelpList title={title} cols={columns} rows={rows} initial={open} onClose={() => { setOpen(null); refocus(); }}
         onPick={r => { onChange(String(r[codeKey]), r); setOpen(null); refocus(); }} />}
     </div>

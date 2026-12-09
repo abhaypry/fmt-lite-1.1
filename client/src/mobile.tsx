@@ -41,6 +41,53 @@ export function syncBars(topVar: string, bottomVar: string) {
   });
 }
 
+/* ---------------- grids on a phone ----------------
+   A grid wider than the screen is shown as cards: one card per row, each cell with its
+   column title above it (data-l, from the header). Narrow grids stay tables. */
+function cardGrids(root: HTMLElement) {
+  // report preview: shrink the page to the phone's width (down to 55 %; wider reports still swipe)
+  root.querySelectorAll<HTMLElement>('.paper').forEach(p => {
+    const box = p.parentElement as HTMLElement, w = p.scrollWidth;
+    const key = w + ':' + box.clientWidth;
+    if (p.dataset.mfit === key) return;
+    p.style.zoom = ''; const nat = p.scrollWidth;
+    const z = Math.min(1, Math.max(0.55, (box.clientWidth - 16) / nat));
+    p.style.zoom = z < 1 ? String(z) : '';
+    p.dataset.mfit = p.scrollWidth + ':' + box.clientWidth;
+  });
+  root.querySelectorAll<HTMLTableElement>('table.grid').forEach(t => {
+    if (t.closest('.paper, .helplist, .ft-foot')) return;
+    const heads = [...t.querySelectorAll('thead th')].map(th => (th as HTMLElement).innerText.trim());
+    const sig = heads.join('|');
+    if (t.dataset.msig !== sig) {             // columns changed: measure again as a table
+      t.dataset.msig = sig; t.classList.remove('mcard');
+      const box = t.parentElement as HTMLElement;
+      if (heads.length >= 2 && t.scrollWidth > box.clientWidth + 4) t.classList.add('mcard');
+    }
+    if (!t.classList.contains('mcard')) return;
+    t.querySelectorAll('tbody > tr').forEach(tr => {
+      let c = 0;
+      for (const td of tr.children as any as HTMLTableCellElement[]) {
+        const l = td.colSpan > 1 ? '' : heads[c] || '';
+        if (td.dataset.l !== l) td.dataset.l = l;
+        c += td.colSpan || 1;
+      }
+    });
+  });
+}
+function useCardGrids(ref: React.RefObject<HTMLElement>) {
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    let q = 0;
+    const run = () => { cancelAnimationFrame(q); q = requestAnimationFrame(() => cardGrids(el)); };
+    const mo = new MutationObserver(run);
+    mo.observe(el, { childList: true, subtree: true });
+    window.addEventListener('resize', run);
+    run();
+    return () => { mo.disconnect(); window.removeEventListener('resize', run); cancelAnimationFrame(q); };
+  }, [ref]);
+}
+
 /* ---------------- menu data ---------------- */
 type TabId = 'home' | 'entry' | 'reports' | 'masters' | 'more';
 const TABS: { id: TabId; label: string; icon: string }[] = [
@@ -88,6 +135,8 @@ export function MobileShell({ user, ctx, companies, theme, toggleTheme, onLogout
   const [recent, setRecent] = useState<Recent[]>(getRecent);
   const nextId = useRef(1);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  useCardGrids(shellRef);
 
   // Back (phone key, browser back, app bar arrow): close the screen, then leave a sub-menu, then go Home.
   const state = useRef({ tab, drill, wins }); state.current = { tab, drill, wins };
@@ -148,7 +197,7 @@ export function MobileShell({ user, ctx, companies, theme, toggleTheme, onLogout
   else page = <More theme={theme} toggleTheme={toggleTheme} onPick={pick} onSwitch={onSwitch} onLogout={onLogout} />;
 
   return (
-    <div className="ms">
+    <div className="ms" ref={shellRef}>
       <header className={'ms-bar' + (!top && !dTop && tab === 'home' ? ' flat' : '')}>
         {(top || dTop || tab !== 'home')
           ? <button className="ms-ib" aria-label="Back" onClick={back}><Icon name="chevron" size={22} /></button>
