@@ -1,0 +1,6 @@
+{
+  "versionCode": 3,
+  "versionName": "1.3.0",
+  "apk": "app/Sodabook.apk",
+  "notes": "New name: Sodabook. The app now updates itself from inside the app."
+}

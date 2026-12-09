@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
     private PendingSave pendingSave;   // waiting for storage permission (Android 8/9)
     private String restoreSession;     // sessionStorage to put back after Android killed the app
     private SharedPreferences prefs;
+    private Updater updater;           // app updates from the site's android.json
 
     private static final class PendingSave {
         final String name, mime; final byte[] data;
@@ -121,6 +122,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("fmt", MODE_PRIVATE);
+        updater = new Updater(this, prefs);
         // fresh start = fresh login, as a new browser tab; a restart after Android killed the
         // app in the background picks up where it was
         if (state == null) prefs.edit().remove("session").apply();
@@ -405,7 +407,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() { super.onResume(); web.onResume(); }
+    protected void onResume() { super.onResume(); web.onResume(); updater.onResume(); }
 
     @Override
     protected void onPause() { web.onPause(); CookieManager.getInstance().flush(); super.onPause(); }
