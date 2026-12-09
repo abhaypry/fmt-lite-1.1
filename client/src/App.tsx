@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, Ctx } from './api';
 import { MENU, MenuNode, TOOLBAR1, TOOLBAR2, ToolBtn } from './menu';
-import { MasterGrid } from './components/MasterGrid';
-import { ClientMaster } from './components/ClientMaster';
 import { WinCtx, enterToNext } from './components/fmt';
 import { Icon, Tile, iconFor } from './components/Icons';
-import { Dashboard, RateRegister, FutureTrans, TrnBase, Options, PositionAction, Margins, Demat, Voucher, Settlement, Reports, Import, Backup, Calc, BankData, OptionPosting, ChangePassword, Utility, Planned } from './pages';
+import { Dashboard } from './pages';
+import { Screen } from './screens';
+import { MobileShell, useMobile, isNarrow, setViewPref, syncBars } from './mobile';
 
 /* ---------------- theme (light / dark) ---------------- */
 function useTheme() {
@@ -19,20 +19,25 @@ function ThemeBtn({ theme, toggle }: { theme: string; toggle: () => void }) {
 
 export default function App() {
   const [theme, toggle] = useTheme();
+  const mobile = useMobile();
   const [user, setUser] = useState<any>(() => JSON.parse(sessionStorage.getItem('fmt_user') || 'null'));
   const [ctx, setCtx] = useState<Ctx | null>(() => JSON.parse(sessionStorage.getItem('fmt_ctx') || 'null'));
   const [companies, setCompanies] = useState<any[] | null>(null); // null = not loaded yet
   useEffect(() => { if (user) api.companies().then(setCompanies).catch(() => {}); }, [user]);
 
   const themeBtn = <ThemeBtn theme={theme} toggle={toggle} />;
+  // login / company screens: phone status bar takes the header colour
+  useEffect(() => { if (mobile && !(user && ctx)) syncBars('--appbar', '--bg'); }, [mobile, user, ctx, theme]);
   if (!user) return <Login themeBtn={themeBtn} onDone={u => { setUser(u); sessionStorage.setItem('fmt_user', JSON.stringify(u)); }} />;
   if (!ctx) return <PickCompany themeBtn={themeBtn} user={user} companies={companies}
     onCreated={() => api.companies().then(setCompanies)}
     onExit={() => { sessionStorage.clear(); setUser(null); }}
     onDone={c => { setCtx(c); sessionStorage.setItem('fmt_ctx', JSON.stringify(c)); }} />;
-  return <Shell themeBtn={themeBtn} user={user} ctx={ctx} companies={companies || []}
-    onLogout={() => { sessionStorage.clear(); setUser(null); setCtx(null); }}
-    onSwitch={() => { sessionStorage.removeItem('fmt_ctx'); setCtx(null); }} />;
+  const onLogout = () => { sessionStorage.clear(); setUser(null); setCtx(null); };
+  const onSwitch = () => { sessionStorage.removeItem('fmt_ctx'); setCtx(null); };
+  if (mobile) return <MobileShell user={user} ctx={ctx} companies={companies || []} theme={theme} toggleTheme={toggle}
+    onLogout={onLogout} onSwitch={onSwitch} />;
+  return <Shell themeBtn={themeBtn} user={user} ctx={ctx} companies={companies || []} onLogout={onLogout} onSwitch={onSwitch} />;
 }
 
 /* ---------------- Login Screen ---------------- */
@@ -204,7 +209,8 @@ function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
 
   return (
     <div className="shell">
-      <Ribbon menu={menu} onPick={open} right={<><span className="rb-co">{ctx.co} · {company?.CO_NAME}</span>{themeBtn}</>} />
+      <Ribbon menu={menu} onPick={open} right={<><span className="rb-co">{ctx.co} · {company?.CO_NAME}</span>
+        {isNarrow() && <button className="sm" title="Switch to the phone layout" onClick={() => setViewPref('auto')}>Mobile view</button>}{themeBtn}</>} />
       <div className="tabs">
         <div className={'tab' + (!active ? ' active' : '')} onClick={() => setActive('')}><Icon name="home" size={14} /><span>Home</span></div>
         {tabs.map(t => (
@@ -236,29 +242,6 @@ function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
       </div>
     </div>
   );
-}
-
-function Screen({ view, label, ctx }: { view: string; label: string; ctx: Ctx }) {
-  if (view === 'm:MEMB_MAST') return <ClientMaster ctx={ctx} />;
-  if (view.startsWith('m:')) return <MasterGrid table={view.slice(2)} ctx={ctx} />;
-  if (view === 'rates') return <RateRegister ctx={ctx} />;
-  if (view.startsWith('future:')) return <FutureTrans key={view} ctx={ctx} base={view.split(':')[1] as TrnBase} />;
-  if (view.startsWith('options:')) return <Options ctx={ctx} segment={view.split(':')[1]} />;
-  if (view.startsWith('posaction:')) return <PositionAction ctx={ctx} mode={view.split(':')[1] as 'C' | 'D'} />;
-  if (view === 'margins') return <Margins ctx={ctx} />;
-  if (view === 'demat') return <Demat ctx={ctx} />;
-  if (view === 'bankdata') return <BankData ctx={ctx} />;
-  if (view.startsWith('voucher:')) return <Voucher ctx={ctx} dbCode={view.split(':')[1]} />;
-  if (view === 'settle') return <Settlement ctx={ctx} title={label} />;
-  if (view === 'optsettle') return <OptionPosting ctx={ctx} />;
-  if (view === 'changepw') return <ChangePassword ctx={ctx} />;
-  if (view.startsWith('util:')) return <Utility ctx={ctx} action={view.slice(5)} />;
-  if (view.startsWith('rptdb:')) return <Reports ctx={ctx} kind="dbook" arg={view.split(':')[1]} label={label} />;
-  if (view.startsWith('rpt:')) return <Reports ctx={ctx} kind={view.split(':')[1]} label={label} />;
-  if (view.startsWith('import:')) return <Import ctx={ctx} excnCode={view.split(':')[1]} />;
-  if (view === 'backup') return <Backup />;
-  if (view === 'calc') return <Calc />;
-  return <Planned label={label} />;
 }
 
 /* ---------------- shared dropdown helpers ---------------- */

@@ -355,7 +355,8 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
             {single ? <><th>ClientCode</th><th>T</th></> : <><th>Seller</th><th>Buyer</th></>}
             {exchange && <><th>TradeNo</th><th>Time</th><th>OrderNo</th></>}</tr></thead>
           <tbody ref={bodyRef}>
-            {!grid && <tr className="idle"><td className="sr">1</td><td colSpan={nCols - 1} className="muted">Press Enter on the Transaction Date</td></tr>}
+            {!grid && <tr className="idle"><td className="sr">1</td><td colSpan={nCols - 1} className="muted"><span className="d-only">Press Enter on the Transaction Date</span>
+              <button type="button" className="primary m-only" onClick={openDay}>Open entries of this date</button></td></tr>}
             {grid && lines.map((l, i) => {
               const last = i === lines.length - 1;
               const rowFocus = (s: 'S' | 'B' | '') => () => setSide(s);

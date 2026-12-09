@@ -203,7 +203,7 @@ export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, ini
               </tbody>
             </table>
           </div>
-          <input className="search" autoFocus placeholder="Type to seek · ↑ ↓ to move · Enter to pick · Esc to close" value={q} onChange={e => setQ(e.target.value)} onKeyDown={key} />
+          <input className="search" autoFocus placeholder={document.documentElement.classList.contains('m') ? 'Type to find · tap a row to pick' : 'Type to seek · ↑ ↓ to move · Enter to pick · Esc to close'} value={q} onChange={e => setQ(e.target.value)} onKeyDown={key} />
         </div>
       </div>
     </div>
@@ -324,7 +324,7 @@ export function Viewer({ title, head, sub, onClose, children }: { title: string;
       <div className="viewer-bar">
         <span className="t">{title}</span>
         <button onClick={() => window.print()}><Icon name="printer" size={14} /> Print</button>
-        <button onClick={onClose}>Close (Esc)</button>
+        <button onClick={onClose}>Close<span className="d-only"> (Esc)</span></button>
       </div>
       <div className="viewer-body">
         <div className="paper">

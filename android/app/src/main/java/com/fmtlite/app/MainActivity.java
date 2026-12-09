@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private static final int REQ_STORAGE = 2;
 
     private WebView web;
+    private View topBg, botBg;          // behind the status bar / navigation bar, coloured by the page
     private ProgressBar bar;
     private ValueCallback<Uri[]> fileCallback;
     private long lastBack;
@@ -106,11 +107,12 @@ public class MainActivity extends Activity {
     // Back key, as on the desktop: a dialog / pick list open -> Esc; else the window in front
     // -> close it (its x button, Ctrl+F4); else nothing open -> 'none' (press again to exit).
     private static final String BACK_JS =
-        "(function(){var o=document.querySelectorAll('.overlay');" +
+        "(function(){var o=document.querySelectorAll('.overlay,.viewer');" +
         "if(o.length){var top=o[o.length-1];var t=document.activeElement;" +
         " if(!t||!top.contains(t))t=top.querySelector('button,input,select,textarea')||top;" +
         " t.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true,cancelable:true}));" +
         " return 'esc';}" +
+        "if(typeof window.fmtBack==='function')return window.fmtBack();" +   // phone layout: screen -> menu -> Home
         "var x=document.querySelector('.tabs .tab.active .x');if(x){x.click();return 'tab';}" +
         "return 'none';})()";
 
@@ -126,6 +128,10 @@ public class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.bar));
+        topBg = new View(this); topBg.setBackgroundColor(getColor(R.color.bar));
+        botBg = new View(this); botBg.setBackgroundColor(getColor(R.color.bar));
+        root.addView(topBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
+        root.addView(botBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM));
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.bg));
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -324,6 +330,14 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setBars(String top, String bottom) {
+            try {
+                int t = Color.parseColor(top.trim()), b = Color.parseColor(bottom.trim());
+                runOnUiThread(() -> setBarColors(t, b));
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
         public void keep(String sessionJson) {
             prefs.edit().putString("session", sessionJson).commit();
         }
@@ -409,11 +423,7 @@ public class MainActivity extends Activity {
     /** Draw below the status bar and above the navigation bar / keyboard (edge-to-edge on Android 15+). */
     @SuppressWarnings("deprecation")
     private void applyInsets(View root) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) c.setSystemBarsAppearance(0,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-        }
+        setBarColors(getColor(R.color.bar), getColor(R.color.bar));
         root.setOnApplyWindowInsetsListener((v, ins) -> {
             int l, t, r, b;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -423,9 +433,39 @@ public class MainActivity extends Activity {
                 l = ins.getSystemWindowInsetLeft(); t = ins.getSystemWindowInsetTop();
                 r = ins.getSystemWindowInsetRight(); b = ins.getSystemWindowInsetBottom();
             }
-            v.setPadding(l, t, r, b);
+            topBg.getLayoutParams().height = t; topBg.requestLayout();
+            botBg.getLayoutParams().height = b; botBg.requestLayout();
+            FrameLayout.LayoutParams wl = (FrameLayout.LayoutParams) web.getLayoutParams();
+            wl.setMargins(l, t, r, b); web.setLayoutParams(wl);
+            FrameLayout.LayoutParams pl = (FrameLayout.LayoutParams) bar.getLayoutParams();
+            pl.setMargins(l, t, r, 0); bar.setLayoutParams(pl);
             return ins;
         });
+    }
+
+    /** Status bar / navigation bar colours, with dark or light icons to suit each. */
+    @SuppressWarnings("deprecation")
+    private void setBarColors(int top, int bottom) {
+        topBg.setBackgroundColor(top);
+        botBg.setBackgroundColor(bottom);
+        boolean lightTop = luminance(top) > 0.6, lightBottom = luminance(bottom) > 0.6;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) c.setSystemBarsAppearance(
+                (lightTop ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0) | (lightBottom ? WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0),
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        } else {
+            getWindow().setStatusBarColor(top);
+            getWindow().setNavigationBarColor(bottom);
+            int f = getWindow().getDecorView().getSystemUiVisibility();
+            f = lightTop ? f | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : f & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            f = lightBottom ? f | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : f & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            getWindow().getDecorView().setSystemUiVisibility(f);
+        }
+    }
+
+    private static double luminance(int c) {
+        return (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0;
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
