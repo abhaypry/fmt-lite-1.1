@@ -120,9 +120,9 @@ const fields = (el: Element | null | undefined) => Array.from(el?.querySelectorA
    blank code, or one not in the list, opens the Help List seeking what was typed; Enter
    on a known code moves on. After a pick the cursor stays on the cell (Enter again moves
    on). F2, double-click and ▾ open the list too. */
-function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, readOnly }:
+function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, readOnly, empty }:
   { value?: string; rows: any[]; codeKey: string; cols: HelpCol[]; title: string; onChange: (v: string, row?: any) => void; width?: number;
-    onDone?: (el: HTMLInputElement, row: any) => boolean | void; readOnly?: boolean }) {
+    onDone?: (el: HTMLInputElement, row: any) => boolean | void; readOnly?: boolean; empty?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const [help, setHelp] = useState<string | null>(null);
   const find = (v: string) => rows.find(r => String(r[codeKey]).toUpperCase() === v.toUpperCase());
@@ -145,7 +145,7 @@ function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, on
         done(row);
       }} />
     {!readOnly && <button type="button" className="pick" tabIndex={-1} title="Help List (Enter / F2)" onClick={() => setHelp('')}>▾</button>}
-    {help != null && <HelpList title={title} cols={cols} rows={rows} initial={help}
+    {help != null && <HelpList title={title} cols={cols} rows={rows} initial={help} empty={empty}
       onClose={() => { setHelp(null); refocus(); }}
       onPick={r => { setHelp(null); onChange(String(r[codeKey]), r); refocus(); }} />}
   </span>;
@@ -386,8 +386,10 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
                     <option value="T">T</option><option value="D">D</option></select></td>
                 </> : <>
                   <td className="inp" onFocus={rowFocus('')}><CodeCell value={l.CMD_CODE} rows={syms} codeKey="CMD_CODE" cols={symCols} title="Help..." width={110} readOnly={ro}
+                    empty={`No ${ex} symbols yet. Add them in Master › Symbol Master (exchange ${ex}).`}
                     onChange={(v, r) => setL(i, { CMD_CODE: v, ...(r && !contOf(l.CONT_NO, v) ? { CONT_NO: '' } : {}) })} /></td>
                   <td className="inp"><CodeCell value={l.CONT_NO} rows={contRows} codeKey="CONT_NO" cols={contHelpCols} title="Help..." width={120} readOnly={ro}
+                    empty={`No ${ex} contracts${l.CMD_CODE ? ' for ' + l.CMD_CODE : ''} open on this date. Add them in Master › Contract Master.`}
                     onChange={(v, r) => setL(i, { CONT_NO: v, ...(r ? { CMD_CODE: r.CMD_CODE } : {}), ...(opening && r && !l.RATE ? { RATE: r.Base_Price } : {}) })} /></td>
                 </>}
                 {single && <td className="inp"><select value={l.SIGN || 'S'} disabled={ro} onChange={e => setL(i, { SIGN: e.target.value })}>

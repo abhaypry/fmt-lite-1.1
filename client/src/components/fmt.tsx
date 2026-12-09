@@ -157,8 +157,8 @@ export function CmdBar({ onSave, onCancel, onDelete, canSave = true, canDelete =
 
 /* ---- Help List (the F2 picker) ---- */
 export interface HelpCol { k: string; t: string; w?: number; num?: boolean }
-export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, initial = '' }:
-  { title?: string; cols: HelpCol[]; rows: any[]; onPick: (r: any) => void; onClose: () => void; initial?: string }) {
+export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, initial = '', empty = 'Nothing to show' }:
+  { title?: string; cols: HelpCol[]; rows: any[]; onPick: (r: any) => void; onClose: () => void; initial?: string; empty?: string }) {
   // FMT Pro: the whole list stays in view, sorted on its first column; what is typed
   // moves the cursor to the first row that starts with it (a seek, not a filter)
   const [q, setQ] = useState(initial);
@@ -199,7 +199,7 @@ export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, ini
               <tbody ref={bodyRef}>
                 {list.map((r, i) => <tr key={i} className={i === sel ? 'sel' : ''} onMouseEnter={() => setSel(i)} onClick={() => onPick(r)}>
                   {cols.map(c => <td key={c.k} className={c.num ? 'num' : ''}>{String(r[c.k] ?? '')}</td>)}</tr>)}
-                {!list.length && <tr className="empty"><td colSpan={cols.length}>Nothing to show</td></tr>}
+                {!list.length && <tr className="empty"><td colSpan={cols.length}>{empty}</td></tr>}
               </tbody>
             </table>
           </div>
