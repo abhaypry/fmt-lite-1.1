@@ -132,6 +132,8 @@ function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, on
     <input ref={ref} className="code" style={{ width }} value={value ?? ''} readOnly={readOnly}
       onChange={e => { const v = e.target.value.toUpperCase(); onChange(v, find(v)); }}
       onDoubleClick={() => { if (!readOnly) setHelp(''); }}
+      // phone layout: a tap on the cell opens its help list (no F2 / Enter key there)
+      onClick={() => { if (!readOnly && document.documentElement.classList.contains('m')) setHelp(''); }}
       onKeyDown={e => {
         if (readOnly) return;
         if (e.key === 'F2') { e.preventDefault(); setHelp(value || ''); return; }

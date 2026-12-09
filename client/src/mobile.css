@@ -134,7 +134,7 @@ html.m table.grid th { padding: 9px 10px; }
 html.m table.grid td { padding: 9px 10px; }
 html.m table.grid td.inp { padding: 2px 3px; }
 html.m table.grid td.inp input, html.m table.grid td.inp select { min-height: 40px; }
-html.m .codecell .pick { min-height: 36px; padding: 0 9px; opacity: 1; border-color: var(--line); }
+html.m .codecell .pick { display: none; }   /* tap the cell itself opens the list */
 html.m .ft-foot { flex-wrap: wrap; }
 html.m .ft-foot > table.grid.ft-tot { width: 100%; }
 html.m .ft-foot .sp { display: none; }
