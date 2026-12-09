@@ -1,4 +1,4 @@
-/* FMT Lite — phone layout (html.m). App bar + bottom navigation + menu lists, and the
+/* Sodabook — phone layout (html.m). App bar + bottom navigation + menu lists, and the
    desktop screens reflowed for touch: one-column forms, bigger fields, sticky button bar,
    pick lists as bottom sheets. */
 :root, [data-theme="light"] {
@@ -187,7 +187,7 @@ html.m .splash-head .ver { color: var(--appbar-text); opacity: .75; }
 html.m .splash-head button { background: var(--appbar-soft); border: none; color: var(--appbar-text); }
 html.m .splash-body { display: flex; flex-direction: column; flex: 1; }
 html.m .splash-side { border: none; background: var(--appbar); color: var(--appbar-text); padding: 8px 18px 30px; border-radius: 0 0 28px 28px; }
-html.m .splash-side .brand { color: var(--appbar-text); font-size: 52px; margin-top: 4px; }
+html.m .splash-side .brand { color: var(--appbar-text); font-size: 44px; margin-top: 4px; }
 html.m .splash-side .credit { color: var(--appbar-text); opacity: .75; font-size: 12.5px; }
 html.m .splash-main { margin: -14px 14px 20px; padding: 20px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
 html.m .splash-main .err { margin-left: 0 !important; }

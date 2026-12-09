@@ -1,4 +1,4 @@
-/* FMT Lite — modern skin of the FMT Pro desktop layout.
+/* Sodabook — modern skin of the FMT Pro desktop layout.
    Same structure as FMT Pro (menu bar, two toolbars, MDI windows, status bar,
    code + F2 lookup forms, Save/Cancel/Delete/eXit bars, report parameter grids),
    restyled with a light / dark theme. */
@@ -103,7 +103,7 @@ button.key:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 .splash-head .ver { color: var(--muted); font-size: 12px; }
 .splash-body { display: grid; grid-template-columns: 220px 1fr; }
 .splash-side { background: var(--surface2); border-right: 1px solid var(--line2); padding: 18px; display: flex; flex-direction: column; gap: 8px; }
-.splash-side .brand { font-size: 44px; font-weight: 800; letter-spacing: 4px; color: color-mix(in srgb, var(--accent) 75%, var(--text)); line-height: 1; margin-top: auto; }
+.splash-side .brand { font-size: 34px; font-weight: 800; letter-spacing: 1px; color: color-mix(in srgb, var(--accent) 75%, var(--text)); line-height: 1; margin-top: auto; }
 .splash-side .credit { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .splash-side button { width: 100%; text-align: left; }
 .splash-main { padding: 26px 30px; }

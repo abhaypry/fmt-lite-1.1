@@ -46,7 +46,7 @@ export function UpdatePrompt() {
   }, []);
   if (!ready) return null;
   return <MsgBox title="Update available" icon="i"
-    text="A new version of FMT Lite is ready. Save your work, then press Update to load it."
+    text="A new version of Sodabook is ready. Save your work, then press Update to load it."
     btns={[
       { t: '&Update', def: true, on: () => goUpdate(ready) },
       { t: '&Later', on: () => { snoozed.current = Date.now() + SNOOZE; setReady(null); } },

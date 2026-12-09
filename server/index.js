@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - API server (Express + node:sqlite). Zero native deps.
+// Sodabook - API server (Express + node:sqlite). Zero native deps.
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -565,4 +565,4 @@ if (fs.existsSync(dist)) {
 }
 
 const PORT = process.env.PORT || 4100;
-app.listen(PORT, () => console.log(`FMT Lite 1.1 API on http://localhost:${PORT}  (db: ${DB_FILE})`));
+app.listen(PORT, () => console.log(`Sodabook API on http://localhost:${PORT}  (db: ${DB_FILE})`));

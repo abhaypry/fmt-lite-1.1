@@ -48,7 +48,7 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 /**
- * FMT Lite for Android: the FMT Lite website (same pages, same server, same data) in a
+ * Sodabook for Android: the Sodabook website (same pages, same server, same data) in a
  * full-screen WebView, plus what a browser gives the site and a bare WebView does not —
  * confirm boxes, file pickers (Restore / Import), saving backups to Downloads, printing reports,
  * and the Back key (closes the open dialog or window, like Esc).
@@ -95,7 +95,7 @@ public class MainActivity extends Activity {
         "HTMLAnchorElement.prototype.click=function(){if((this.hasAttribute('download')||/^(blob|data):/.test(this.href||''))&&save(this))return;return ck.call(this);};" +
         "document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');" +
         " if(a&&/^(blob|data):/.test(a.href)&&save(a)){e.preventDefault();e.stopPropagation();}},true);" +
-        "window.print=function(){FMTAndroid.print(document.title||'FMT Lite');};" +
+        "window.print=function(){FMTAndroid.print(document.title||'Sodabook');};" +
         // mirror sessionStorage (login + company) to the app, so it survives Android killing the
         // app in the background (e.g. behind the print or file screen)
         "function keep(){try{FMTAndroid.keep(JSON.stringify(sessionStorage));}catch(e){}}" +
@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         s.setAllowFileAccess(false);
         s.setMediaPlaybackRequiresUserGesture(true);
-        s.setUserAgentString(s.getUserAgentString() + " FMTLiteAndroid/" + BuildConfig.VERSION_NAME);
+        s.setUserAgentString(s.getUserAgentString() + " SodabookAndroid/" + BuildConfig.VERSION_NAME);
         CookieManager.getInstance().setAcceptCookie(true);
         web.addJavascriptInterface(new Bridge(), "FMTAndroid");
 
@@ -198,7 +198,7 @@ public class MainActivity extends Activity {
             @Override
             public void onProgressChanged(WebView v, int p) { bar.setProgress(p); }
 
-            // alert() / confirm(): same boxes, titled FMT Lite instead of "The page at ... says"
+            // alert() / confirm(): same boxes, titled Sodabook instead of "The page at ... says"
             @Override
             public boolean onJsAlert(WebView v, String url, String msg, JsResult res) {
                 new AlertDialog.Builder(MainActivity.this).setTitle(R.string.app_name).setMessage(msg)
@@ -323,7 +323,7 @@ public class MainActivity extends Activity {
         public void print(String title) {
             runOnUiThread(() -> {
                 PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
-                String job = (title == null || title.isEmpty() ? "FMT Lite" : title);
+                String job = (title == null || title.isEmpty() ? "Sodabook" : title);
                 pm.print(job, web.createPrintDocumentAdapter(job),
                     new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
             });

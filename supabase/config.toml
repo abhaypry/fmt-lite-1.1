@@ -1,4 +1,4 @@
-# Supabase CLI project config (only what FMT Lite needs).
+# Supabase CLI project config (only what Sodabook needs).
 project_id = "fmt-lite"
 
 [functions.api]

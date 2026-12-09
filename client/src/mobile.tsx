@@ -1,4 +1,4 @@
-// Phone layout of FMT Lite: app bar, bottom navigation, menu lists and full-screen screens.
+// Phone layout of Sodabook: app bar, bottom navigation, menu lists and full-screen screens.
 // Same screens, same server and data as the desktop layout; only the frame around them changes.
 // Used on narrow screens (phones, the Android app); "Desktop layout" in More switches back.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -184,7 +184,7 @@ export function MobileShell({ user, ctx, companies, theme, toggleTheme, onLogout
   useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [tab, drill.length]);
   useEffect(() => { syncBars('--appbar', top ? '--bg' : '--navbar'); }, [theme, !!top]);
 
-  const tabTitle: Record<TabId, string> = { home: 'FMT Lite', entry: 'Data Entry', reports: 'Reports', masters: 'Masters', more: 'More' };
+  const tabTitle: Record<TabId, string> = { home: 'Sodabook', entry: 'Data Entry', reports: 'Reports', masters: 'Masters', more: 'More' };
   const title = top ? top.label : dTop ? dTop.label : tabTitle[tab];
   const subtitle = top || dTop ? `${ctx.co} · ${company?.CO_NAME || ''}` : tab === 'home' ? `${greeting()}, ${user.US_NAME || user.US_CODE}` : '';
 
@@ -201,7 +201,7 @@ export function MobileShell({ user, ctx, companies, theme, toggleTheme, onLogout
       <header className={'ms-bar' + (!top && !dTop && tab === 'home' ? ' flat' : '')}>
         {(top || dTop || tab !== 'home')
           ? <button className="ms-ib" aria-label="Back" onClick={back}><Icon name="chevron" size={22} /></button>
-          : <span className="ms-logo">FMT</span>}
+          : <span className="ms-logo">SB</span>}
         <div className="ms-title"><b>{title}</b>{subtitle && <small>{subtitle}</small>}</div>
         {!top && <button className="ms-ib" aria-label="Switch light / dark theme" onClick={toggleTheme}><Icon name={theme === 'light' ? 'moon' : 'sun'} size={20} /></button>}
       </header>
@@ -342,6 +342,6 @@ function More({ theme, toggleTheme, onPick, onSwitch, onLogout }:
       {set('Change company / year', 'switch', 'slate', onSwitch)}
       {set('Log out', 'logout', 'rose', onLogout, <span />, true)}
     </Card>
-    <div className="ms-foot">FMT Lite 1.1 · Broker back-office for MCX · NCDEX · NSE · BSE</div>
+    <div className="ms-foot">Sodabook · Broker back-office for MCX · NCDEX · NSE · BSE</div>
   </>;
 }

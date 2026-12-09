@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - trade slips (SLIP_DATA), the way FMT Pro keeps them.
+// Sodabook - trade slips (SLIP_DATA), the way FMT Pro keeps them.
 // One day of one day book is loaded, edited in a grid and saved as a whole,
 // as FMT Pro's Daily Transaction screen does (Save = the whole grid,
 // Delete = the whole day, Del. Item = one line).

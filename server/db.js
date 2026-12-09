@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - database layer (built-in node:sqlite, zero native deps)
+// Sodabook - database layer (built-in node:sqlite, zero native deps)
 // Mirrors the original FMT (MS-Access/Jet) back-office schema in SQLite.
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';

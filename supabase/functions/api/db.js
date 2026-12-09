@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - database layer (Postgres via node-postgres).
+// Sodabook - database layer (Postgres via node-postgres).
 // Runs in the Supabase Edge Function (Deno) and in local Node dev alike.
 //
 // The SQL text keeps the original SQLite/Jet style: `?` placeholders and

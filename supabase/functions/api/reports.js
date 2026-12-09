@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - report builders (maps to the original REPORTS menu).
+// Sodabook - report builders (maps to the original REPORTS menu).
 import { all, get } from './db.js';
 import { TRD, contJoin } from './trades.js';
 const rateKey = (cmd, cont) => (cmd || '') + '|' + cont;

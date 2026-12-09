@@ -1,4 +1,4 @@
-# FMT Lite 1.1 — Broker Back-Office (Web Edition)
+# Sodabook — Broker Back-Office (Web Edition)
 
 A web re-build of the offline **FMT Pro** commodity / F&O / equity broker back-office ERP.
 Same functions as the desktop software, delivered as a browser application: the front-end runs on
@@ -11,7 +11,7 @@ same domain.
 ## 1. Quick start (local)
 
 ```powershell
-cd "E:\Google\FMT Lite\FMT lite 1.1"
+cd "E:\Google\Sodabook\FMT lite 1.1"
 npm run setup
 npm run build
 npm run local
@@ -291,10 +291,10 @@ WebView lacks:
 | Backup download (`<a download>` blob) | Saved to the phone's **Downloads** folder |
 | Restore / Import file inputs | Android file picker |
 | Print (reports) | Android print dialog (printer or *Save as PDF*) |
-| `confirm()` / `alert()` | Native dialog titled *FMT Lite* |
+| `confirm()` / `alert()` | Native dialog titled *Sodabook* |
 | Esc / Ctrl+F4 | **Back** key: closes the open pick list / dialog, then the front window; on Home, press twice to exit |
 | Login (sessionStorage) | Kept if Android closes the app in the background; a fresh start asks for login, as a new tab does |
-| No internet | *Cannot reach FMT Lite* page with Retry |
+| No internet | *Cannot reach Sodabook* page with Retry |
 
 Pinch-zoom works on the desktop-sized screens; landscape gives more room.
 

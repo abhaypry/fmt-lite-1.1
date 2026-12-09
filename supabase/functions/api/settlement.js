@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - settlement engine.
+// Sodabook - settlement engine.
 // Replicates the original "Close Settlement" flow: take trades up to a
 // settlement date, net them per client+contract, compute realized P/L,
 // brokerage and statutory charges from the tax masters, build bill lines

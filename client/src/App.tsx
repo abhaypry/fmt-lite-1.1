@@ -45,7 +45,7 @@ function SplashSide({ children }: { children?: any }) {
   return (
     <div className="splash-side">
       {children}
-      <div className="brand">FMT</div>
+      <div className="brand">Sodabook</div>
       <div className="credit">Broker back-office for MCX · NCDEX · NSE · BSE<br />Web edition</div>
     </div>
   );
@@ -63,7 +63,7 @@ function Login({ onDone, themeBtn }: { onDone: (u: any, remember: boolean) => vo
   return (
     <div className="splash">
       <div className="splash-card">
-        <div className="splash-head"><h1>Forward Market Trading System</h1><span className="ver">FMT Lite 1.1</span><span style={{ marginLeft: 'auto' }}>{themeBtn}</span></div>
+        <div className="splash-head"><h1>Broker Back Office</h1><span style={{ marginLeft: 'auto' }}>{themeBtn}</span></div>
         <div className="splash-body">
           <SplashSide />
           <form className="splash-main" onSubmit={go}>
@@ -344,7 +344,7 @@ function Ribbon({ menu, onPick, right }: { menu: MenuNode[]; onPick: (v: string,
   return (
     <div className="ribbon" ref={ref}>
       <div className="rb-tabs">
-        <div className="rb-logo">FMT <b>Lite</b></div>
+        <div className="rb-logo">Soda<b>book</b></div>
         {tabs.map((x, i) => (
           <button key={x.label} ref={el => { tabRefs.current[i] = el; }} type="button" aria-label={titleCase(x.label)} aria-expanded={open === i}
             className={'rb-tab' + (i === open || (i === 0 && open < 0) ? ' on' : '') + (i === 0 ? ' home' : '')}

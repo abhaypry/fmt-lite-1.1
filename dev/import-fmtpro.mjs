@@ -1,11 +1,11 @@
-// Import a company from FMT Pro (the offline MS-Access software) into FMT Lite.
+// Import a company from FMT Pro (the offline MS-Access software) into Sodabook.
 //
 //   npm run import:fmtpro -- --mdb "C:\...\FMT Pro\data\FEX0126.mdb"  [--co 01] [--yr 2026] [--keep-json dir]
 //
 // What it reads: FEX<co><yy>.mdb (the company's data) and CoPrm.MDB next to it (company,
 // year and software set-up). The .mdb files are COPIED to a temp folder first and read
 // read-only from the copy; the FMT Pro files are never opened for writing.
-// Where it writes: the FMT Lite database in FMT_DB_URL (default: the local PGlite of
+// Where it writes: the Sodabook database in FMT_DB_URL (default: the local PGlite of
 // `npm run db`; point it at Supabase's connection string to load the live site).
 // The target company is replaced as a whole (every row with that CO_CODE), in one
 // transaction, so running it again gives the same result.
@@ -68,7 +68,7 @@ if (!YR) throw new Error('No year code: pass --yr');
 const mine = (r) => !r.CO_CODE || r.CO_CODE === fromCo;
 const ofYear = (r) => !('YR_CODE' in r) || !r.YR_CODE || r.YR_CODE === YR;
 
-/* values: FMT Pro dates come as 'yyyy-mm-dd hh:mm:ss' → FMT Lite keeps 'yyyy-mm-dd' */
+/* values: FMT Pro dates come as 'yyyy-mm-dd hh:mm:ss' → Sodabook keeps 'yyyy-mm-dd' */
 const day = (v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\d 00:00:00$/.test(v) ? v.slice(0, 10) : v);
 const dDay = (v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\d/.test(v) ? v.slice(0, 10) : v);
 /* a contract's expiry as yyyy-mm-dd: FMT Pro's Expiry_Date (28FEB2014), else the contract number,
@@ -99,10 +99,10 @@ async function cols(table) {
   return colCache.get(t);
 }
 const counts = {};
-/* insert rows into a FMT Lite table: columns matched by name (any case), the rest dropped */
+/* insert rows into a Sodabook table: columns matched by name (any case), the rest dropped */
 async function put(table, rows) {
   const c = await cols(table);
-  if (!c.size) throw new Error(`FMT Lite has no table ${table}`);
+  if (!c.size) throw new Error(`Sodabook has no table ${table}`);
   let n = 0;
   for (const row of rows) {
     const o = {};
@@ -121,7 +121,7 @@ async function put(table, rows) {
   if (n < rows.length) console.log(`  ${table}: ${rows.length - n} duplicate row(s) left out`);
 }
 
-/* 3. build the FMT Lite rows */
+/* 3. build the Sodabook rows */
 const comp = (load('COMP_PARM', coPrm).find((r) => r.CO_CODE === fromCo)) || proComp[0];
 const remk = (load('COMP_REMK', coPrm).find((r) => r.CO_CODE === fromCo)) || load('COMP_REMK')[0];
 const year = years.find((y) => y.YR_CODE === YR) || { YR_CODE: YR, YR_NAME: YR };
@@ -166,12 +166,12 @@ try {
   // client types are FMT Pro's PARM_PARM MTYP list
   await put('CLTY_MAST', parm.filter((p) => p.PRM_TYPE === 'MTYP').map((p) => ({ CT_CODE: p.PRM_CODE, CT_NAME: p.PRM_DESC, BROK_RATE: 0, REMARK: '' })));
   await put('SOFT_OPTN', load('SOFT_OPTN').filter(mine));
-  // rate register: FMT Lite settles at CL_RATE; FMT Pro's Rate Register fills the settlement rate (CG_RATE)
+  // rate register: Sodabook settles at CL_RATE; FMT Pro's Rate Register fills the settlement rate (CG_RATE)
   await put('RATE_DATA', load('RATE_DATA').filter(mine).map((r) => ({ ...r, RATE_DATE: dDay(r.RATE_DATE), CL_RATE: r.CL_RATE || r.CG_RATE || 0 })));
   await put('SLIP_DATA', slips.map(({ billed, ...s }) => ({ ...s, SLIP_DT: dDay(s.SLIP_DT), STL_DATE: dDay(s.STL_DATE), BILL_DATE: dDay(s.BILL_DATE),
     SEGMENT: /^20/.test(s.DB_CODE) ? 'EQ' : 'FUT', MOVED: billed || s.MOVED === 'Y' ? 'Y' : 'N' })));
   // ledger: one row per party; FMT Pro books every client / cash / brokerage ledger on a member
-  // (AC_CODE 111111111 is its placeholder), FMT Lite keeps a row on the member OR an account
+  // (AC_CODE 111111111 is its placeholder), Sodabook keeps a row on the member OR an account
   const isSetl = (l) => !!setlKey(l.TRNJ_KEY) || /^035/.test(l.DB_CODE || '');
   await put('LEDR_DATA', load('LEDR_DATA').filter(mine).filter(ofYear).map((l) => ({ ...l, VCH_DT: dDay(l.VCH_DT), BILL_DT: dDay(l.BILL_DT),
     AC_CODE: l.MEMB_NO ? null : l.AC_CODE, EXCN_CODE: l.EXCN_CODE || setlKey(l.TRNJ_KEY)?.excn || null,
@@ -191,7 +191,7 @@ const missM = await db.query(`SELECT COUNT(*) n FROM slip_data s WHERE s.co_code
   (SELECT 1 FROM memb_mast m WHERE m.co_code=s.co_code AND m.mem_code=s.memb_no)`, [CO]);
 const bal = await db.query(`SELECT ROUND(SUM(dr_amt)::numeric,2) dr, ROUND(SUM(cr_amt)::numeric,2) cr FROM ledr_data WHERE co_code=$1`, [CO]);
 await db.end();
-console.log(`\nFMT Pro company ${fromCo} (${comp?.CO_NAME}) → FMT Lite company ${CO}, year ${YR}`);
+console.log(`\nFMT Pro company ${fromCo} (${comp?.CO_NAME}) → Sodabook company ${CO}, year ${YR}`);
 for (const [t, n] of Object.entries(counts)) console.log(`  ${t.padEnd(10)} ${n}`);
 console.log(`  slips without a contract: ${miss.rows[0].n}, without a client: ${missM.rows[0].n}`);
 console.log(`  ledger Dr ${bal.rows[0].dr} / Cr ${bal.rows[0].cr}`);

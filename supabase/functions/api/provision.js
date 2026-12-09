@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - company provisioning.
+// Sodabook - company provisioning.
 // Builds the standard accounting skeleton for a company: groups, core accounts
 // (ZERO opening balances), tax masters, day books, exchanges and the parameter
 // masters. No transactional or client data. When demo=true, also loads sample

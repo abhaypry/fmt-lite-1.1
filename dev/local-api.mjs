@@ -21,4 +21,4 @@ if (fs.existsSync(dist)) {
   server.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 const PORT = process.env.PORT || 4100;
-server.listen(PORT, () => console.log(`FMT Lite API on http://localhost:${PORT}  (db: ${process.env.FMT_DB_URL.replace(/:[^:@/]+@/, ':***@')})`));
+server.listen(PORT, () => console.log(`Sodabook API on http://localhost:${PORT}  (db: ${process.env.FMT_DB_URL.replace(/:[^:@/]+@/, ':***@')})`));

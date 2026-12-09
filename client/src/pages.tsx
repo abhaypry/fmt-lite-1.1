@@ -1293,7 +1293,7 @@ export function Backup() {
     setMsg(null);
     try {
       const data = JSON.parse(await f.text());
-      if (!data?.tables) throw new Error('Not an FMT Lite backup file');
+      if (!data?.tables) throw new Error('Not a Sodabook backup file');
       if (!confirm(`Restore "${f.name}"?\n\nThis REPLACES all data on the server (every company and year) with the backup.`)) return;
       setBusy(true);
       await api.restore(data);

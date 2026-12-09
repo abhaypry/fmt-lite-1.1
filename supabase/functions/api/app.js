@@ -1,4 +1,4 @@
-// FMT Lite 1.1 - API (Express + Postgres). Deployed as the Supabase Edge
+// Sodabook - API (Express + Postgres). Deployed as the Supabase Edge
 // Function `api`, so every route lives under /api/... ; also runs under Node
 // for local development (see dev/local-api.mjs).
 import express from 'express';
@@ -545,12 +545,12 @@ app.post('/api/import/bhavcopy', h(async (req, res) => {
 app.get('/api/backup', h(async (_req, res) => {
   const tables = {};
   for (const t of TABLES) tables[t] = await all(`SELECT * FROM ${t}`);
-  ok(res, { app: 'FMT Lite 1.1', version: 2, created: new Date().toISOString(), tables });
+  ok(res, { app: 'Sodabook', version: 2, created: new Date().toISOString(), tables });
 }));
 // Restore = replace every table with the backup's rows (one transaction).
 app.post('/api/restore', h(async (req, res) => {
   const b = req.body || {};
-  if (!b.tables || typeof b.tables !== 'object') return err(res, 'Not an FMT Lite backup file');
+  if (!b.tables || typeof b.tables !== 'object') return err(res, 'Not a Sodabook backup file');
   const counts = await tx(async () => {
     const out = {};
     for (const t of TABLES) {
