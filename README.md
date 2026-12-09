@@ -276,3 +276,41 @@ included.
   GST on or off) and the rates in Tax Master.
 - **The original FMT Pro software is untouched** — this edition only *read* its schema to match
   behaviour; it writes nothing back to the `.mdb`/`.exe` files.
+
+---
+
+## 8. Android app (`android/`)
+
+A native Android app (`com.fmtlite.app`, Android 8+) that opens the live website
+(`https://abhaypry.github.io/fmt-lite-1.1/`) full-screen. Same screens, same server, same data as the
+browser — every web deploy shows up in the app at once, with no app update. The app adds what a bare
+WebView lacks:
+
+| Site feature | In the app |
+|--------------|------------|
+| Backup download (`<a download>` blob) | Saved to the phone's **Downloads** folder |
+| Restore / Import file inputs | Android file picker |
+| Print (reports) | Android print dialog (printer or *Save as PDF*) |
+| `confirm()` / `alert()` | Native dialog titled *FMT Lite* |
+| Esc / Ctrl+F4 | **Back** key: closes the open pick list / dialog, then the front window; on Home, press twice to exit |
+| Login (sessionStorage) | Kept if Android closes the app in the background; a fresh start asks for login, as a new tab does |
+| No internet | *Cannot reach FMT Lite* page with Retry |
+
+Pinch-zoom works on the desktop-sized screens; landscape gives more room.
+
+### Build
+
+Needs Android Studio (its JDK + SDK). From `android/`:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew assembleRelease     # app\build\outputs\apk\release\app-release.apk
+```
+
+Release signing reads `android/keystore.properties` (git-ignored: `storeFile`, `storePassword`,
+`keyAlias`, `keyPassword`). **Keep the keystore and its password safe** — every update of the app must be
+signed with the same key, or phones refuse to install it over the old one. Raise `versionCode` in
+`app/build.gradle` for each release.
+
+To try the app against the local server: `.\gradlew assembleDebug -PsiteUrl=http://10.0.2.2:4100/`
+(the emulator's address for this PC; a phone on the same Wi-Fi uses the PC's LAN IP).

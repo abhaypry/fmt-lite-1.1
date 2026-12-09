@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Release signing: put keystore.properties next to settings.gradle (never commit it):
+//   storeFile=C:/path/fmt-lite.jks
+//   storePassword=...
+//   keyAlias=fmtlite
+//   keyPassword=...
+def keyProps = new Properties()
+def keyFile = rootProject.file('keystore.properties')
+if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
+
+android {
+    namespace = 'com.fmtlite.app'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.fmtlite.app'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.1.0'
+        // The website the app shows. Same site, same server, same data as the browser.
+        // Override for testing against a local server: gradlew assembleDebug -PsiteUrl=http://10.0.2.2:4100/
+        def site = project.findProperty('siteUrl') ?: 'https://abhaypry.github.io/fmt-lite-1.1/'
+        buildConfigField 'String', 'SITE_URL', "\"${site}\""
+        manifestPlaceholders = [cleartext: site.startsWith('http:') ? 'true' : 'false']
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    signingConfigs {
+        release {
+            if (keyProps['storeFile']) {
+                storeFile = file(keyProps['storeFile'])
+                storePassword = keyProps['storePassword']
+                keyAlias = keyProps['keyAlias']
+                keyPassword = keyProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (keyProps['storeFile']) signingConfig = signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
