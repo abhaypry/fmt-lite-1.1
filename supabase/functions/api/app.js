@@ -9,6 +9,7 @@ import * as T from './trades.js';
 import { provisionCompany } from './provision.js';
 import { runSettlement, rollback, settleOptions, rollbackOptions } from './settlement.js';
 import * as R from './reports.js';
+import { ncdexQuotes } from './market.js';
 
 const { contJoin } = T;
 
@@ -64,6 +65,9 @@ app.use((req, res, next) => {
 });
 
 app.get('/api/health', (_req, res) => ok(res, { up: true }));
+
+// NCDEX live quotes with best buy / sell (from ncdex.com, cached 3 s)
+app.get('/api/market/ncdex', h(async (_req, res) => ok(res, await ncdexQuotes())));
 
 // ---------- auth (USER_MAST) ----------
 app.post('/api/login', h(async (req, res) => {

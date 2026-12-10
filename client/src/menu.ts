@@ -183,6 +183,7 @@ export const MENU: MenuNode[] = [
       { label: 'User Right Maintenance', view: 'm:USER_MAST' },
     ]},
     { label: 'Calculator', view: 'calc', sc: 'F12' },
+    { label: 'Market Watch List', view: 'watch' },
   ]},
   { label: 'IMPORT DATA', children: [
     { label: 'Import Data From MCX Files', view: 'import:MCX' },
@@ -223,6 +224,7 @@ export const TOOLBAR1: ToolBtn[] = [
   { label: 'Exit', exit: true },
 ];
 export const TOOLBAR2: ToolBtn[] = [
+  { label: 'WatchList', view: 'watch' },
   { label: 'SodaBook', view: 'rpt:dtrlst' },
   { label: 'NOP', view: 'rpt:nop' },
   { label: 'ClgSum', view: 'rpt:clgrpt' },

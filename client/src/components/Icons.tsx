@@ -85,6 +85,7 @@ export function Tile({ name, tone, size = 'lg' }: { name: string; tone: Tone; si
 
 // label → [icon, tone]; first match wins
 const MAP: [RegExp, string, Tone][] = [
+  [/watch/i, 'trending', 'green'],
   [/log ?out|^exit/i, 'logout', 'rose'], [/change company|switch/i, 'switch', 'slate'],
   [/client type/i, 'tag', 'blue'], [/client master|^client$/i, 'user', 'blue'], [/client opening/i, 'wallet', 'blue'],
   [/user right/i, 'shield', 'slate'], [/terminal/i, 'monitor', 'slate'], [/user/i, 'users', 'slate'],

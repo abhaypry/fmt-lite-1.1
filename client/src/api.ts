@@ -98,6 +98,7 @@ export const api = {
   vouchers: (q: Record<string, string>) => req('GET', '/api/vouchers?' + new URLSearchParams(q)),
 
   importBhav: (b: any) => req('POST', '/api/import/bhavcopy', b),
+  ncdex: () => req('GET', '/api/market/ncdex'),
   stats: (q: Record<string, string>) => req('GET', '/api/stats?' + new URLSearchParams(q)),
 
   // bank data

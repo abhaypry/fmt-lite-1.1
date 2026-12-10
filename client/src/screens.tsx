@@ -2,6 +2,7 @@
 import { Ctx } from './api';
 import { MasterGrid } from './components/MasterGrid';
 import { ClientMaster } from './components/ClientMaster';
+import { WatchList } from './components/WatchList';
 import { RateRegister, FutureTrans, TrnBase, Options, PositionAction, Margins, Demat, Voucher, Settlement, Reports, Import, Backup, Calc, BankData, OptionPosting, ChangePassword, Utility, Planned } from './pages';
 
 export function Screen({ view, label, ctx }: { view: string; label: string; ctx: Ctx }) {
@@ -24,5 +25,6 @@ export function Screen({ view, label, ctx }: { view: string; label: string; ctx:
   if (view.startsWith('import:')) return <Import ctx={ctx} excnCode={view.split(':')[1]} />;
   if (view === 'backup') return <Backup />;
   if (view === 'calc') return <Calc />;
+  if (view === 'watch') return <WatchList />;
   return <Planned label={label} />;
 }
