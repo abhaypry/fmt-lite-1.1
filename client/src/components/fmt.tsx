@@ -3,6 +3,8 @@
 // Name/Value grid, report parameter grid, print-preview viewer) with a modern skin.
 import { Icon } from './Icons';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { resetPageZoom } from '../zoom';
 
 export const money = (n: any) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const cls = (n: number) => (n > 0 ? 'pos' : n < 0 ? 'neg' : '');
@@ -157,8 +159,9 @@ export function CmdBar({ onSave, onCancel, onDelete, canSave = true, canDelete =
 
 /* ---- Help List (the F2 picker) ---- */
 export interface HelpCol { k: string; t: string; w?: number; num?: boolean }
-export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, initial = '', empty = 'Nothing to show' }:
-  { title?: string; cols: HelpCol[]; rows: any[]; onPick: (r: any) => void; onClose: () => void; initial?: string; empty?: string }) {
+export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, initial = '', empty = 'Nothing to show', onAdd }:
+  { title?: string; cols: HelpCol[]; rows: any[]; onPick: (r: any) => void; onClose: () => void; initial?: string; empty?: string;
+    onAdd?: () => void }) {
   // FMT Pro: the whole list stays in view, sorted on its first column; what is typed
   // moves the cursor to the first row that starts with it (a seek, not a filter)
   const [q, setQ] = useState(initial);
@@ -187,8 +190,11 @@ export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, ini
     else if (e.key === 'End' && e.ctrlKey) { e.preventDefault(); setSel(list.length - 1); }
     else if (e.key === 'Enter') { e.preventDefault(); if (list[sel]) onPick(list[sel]); }
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+    else if (e.key === 'F3' && onAdd) { e.preventDefault(); onAdd(); }   // FMT Pro: "Press F3 To Add New"
   }
-  return (
+  // rendered at page level: a list opened from a grid cell must not take the cell's or the
+  // phone card grid's styles (white text of the selected row, column labels of the grid)
+  return createPortal(
     <div className="overlay" onMouseDown={onClose}>
       <div className="dialog helplist" style={{ width: 560 }} onMouseDown={e => e.stopPropagation()}>
         <div className="dialog-head">{title}<button className="x" onClick={onClose}>×</button></div>
@@ -204,10 +210,10 @@ export function HelpList({ title = 'Help List', cols, rows, onPick, onClose, ini
             </table>
           </div>
           <input className="search" autoFocus placeholder={document.documentElement.classList.contains('m') ? 'Type to find · tap a row to pick' : 'Type to seek · ↑ ↓ to move · Enter to pick · Esc to close'} value={q} onChange={e => setQ(e.target.value)} onKeyDown={key} />
+          {onAdd && <button type="button" className="hl-add" onClick={onAdd}><span className="d-only">Press F3 To Add New</span><span className="m-only">+ Add New</span></button>}
         </div>
       </div>
-    </div>
-  );
+    </div>, document.body);
 }
 
 /* ---- Code field + F2 lookup + read-only name (the FMT pattern) ---- */
@@ -321,6 +327,7 @@ export function Viewer({ title, head, sub, onClose, children }: { title: string;
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   }, [onClose]);
+  useEffect(() => resetPageZoom, []);   // leaving the report: undo a pinch-zoom of the page
   return (
     <div className="viewer">
       <div className="viewer-bar">

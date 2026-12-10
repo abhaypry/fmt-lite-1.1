@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, Ctx, session } from './api';
 import { MENU, MenuNode, TOOLBAR1, TOOLBAR2, ToolBtn } from './menu';
 import { WinCtx, enterToNext } from './components/fmt';
-import { Icon, Tile, iconFor } from './components/Icons';
+import { AppLogo, Icon, Tile, iconFor } from './components/Icons';
 import { Dashboard } from './pages';
 import { Screen } from './screens';
 import { MobileShell, useMobile, isNarrow, setViewPref, syncBars } from './mobile';
@@ -45,7 +45,7 @@ function SplashSide({ children }: { children?: any }) {
   return (
     <div className="splash-side">
       {children}
-      <div className="brand">Sodabook</div>
+      <AppLogo size={56} /><div className="brand">Sodabook</div>
       <div className="credit">Broker back-office for MCX · NCDEX · NSE · BSE<br />Web edition</div>
     </div>
   );
@@ -80,8 +80,26 @@ function Login({ onDone, themeBtn }: { onDone: (u: any, remember: boolean) => vo
             {import.meta.env.DEV && <div className="muted" style={{ fontSize: 11, marginTop: 18 }}>Local dev login: user <b>Administrator</b>, password <b>admin</b></div>}
           </form>
         </div>
+        <AppCard />
       </div>
     </div>
+  );
+}
+/** "Get the Android app" strip under the login form. Hidden inside the Android app itself. */
+function AppCard() {
+  const [ver, setVer] = useState('');
+  const inApp = !!(window as any).FMTAndroid;
+  useEffect(() => {
+    if (inApp) return;
+    fetch(`${import.meta.env.BASE_URL}android.json`, { cache: 'no-store' }).then(r => r.json()).then(j => setVer(j.versionName || '')).catch(() => {});
+  }, [inApp]);
+  if (inApp) return null;
+  return (
+    <a className="app-card" href={`${import.meta.env.BASE_URL}download.html`}>
+      <Tile name="phone" tone="green" />
+      <span className="app-txt"><b>Download Android app for phone</b><small>Sodabook{ver && ` v${ver}`} · free<span className="lbl"> · updates itself</span></small></span>
+      <span className="app-go"><Icon name="download" size={15} /><span className="lbl">Download</span></span>
+    </a>
   );
 }
 
@@ -344,7 +362,7 @@ function Ribbon({ menu, onPick, right }: { menu: MenuNode[]; onPick: (v: string,
   return (
     <div className="ribbon" ref={ref}>
       <div className="rb-tabs">
-        <div className="rb-logo">Soda<b>book</b></div>
+        <div className="rb-logo"><AppLogo size={26} />Soda<b>book</b></div>
         {tabs.map((x, i) => (
           <button key={x.label} ref={el => { tabRefs.current[i] = el; }} type="button" aria-label={titleCase(x.label)} aria-expanded={open === i}
             className={'rb-tab' + (i === open || (i === 0 && open < 0) ? ' on' : '') + (i === 0 ? ' home' : '')}

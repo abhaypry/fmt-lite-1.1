@@ -1,4 +1,4 @@
--- Everything FMT Pro keeps for a company that FMT Lite had no place for yet
+-- Everything FMT Pro keeps for a company that Sodabook had no place for yet
 -- (columns as in FMT Pro's FEX####.mdb), so a company imported from FMT Pro
 -- (dev/import-fmtpro.mjs) keeps all of its data.
 

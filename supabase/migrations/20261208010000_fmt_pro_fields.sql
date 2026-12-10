@@ -1,4 +1,4 @@
--- Fields of the FMT Pro master screens that FMT Lite did not have yet
+-- Fields of the FMT Pro master screens that Sodabook did not have yet
 -- (column names as in FMT Pro's FEX####.mdb / CoDb1.MDB).
 
 -- Exchange Master

@@ -45,6 +45,7 @@ const P: Record<string, ReactNode> = {
   pie: <><path d="M21 12A9 9 0 1 1 12 3v9z" /><path d="M15 3.5A9 9 0 0 1 20.5 9H15z" /></>,
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   wallet: <><path d="M3 7a2 2 0 0 1 2-2h13v4" /><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M16 13.5h.01" /></>,
+  phone: <><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></>,
   monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
   tag: <><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="7.5" r="1.5" /></>,
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
@@ -66,9 +67,20 @@ export function Icon({ name, size = 20 }: { name: string; size?: number }) {
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{P[name] || P.file}</svg>
   );
 }
+/** The app's logo (same picture as the Android launcher icon). */
+export function AppLogo({ size = 32 }: { size?: number }) {
+  return <img className="app-logo" src={`${import.meta.env.BASE_URL}logo.svg`} width={size} height={size} alt="Sodabook" draggable={false} />;
+}
 /** Icon on a tinted rounded tile (ribbon buttons). */
+// 3D icons: 3dicons.co "color" renders (CC0, by realvjy), 128 px copies in public/icons3d.
+// Shown District-style: the 3D object on a dark (or soft light) rounded card.
+const ICONS3D = new Set('activity archive bars book building calculator calendar candle cash check cog coins contract download file hash home key landmark layers list logout monitor notebook pen percent phone pie printer receipt refresh repeat save scale scissors search shield sliders switch tag target tick trash trending truck undo user users wallet wrench'.split(' '));
 export function Tile({ name, tone, size = 'lg' }: { name: string; tone: Tone; size?: 'lg' | 'sm' }) {
-  return <span className={`tile tone-${tone} ${size}`}><Icon name={name} size={size === 'lg' ? 21 : 15} /></span>;
+  return <span className={`tile tone-${tone} ${size}`}>
+    {ICONS3D.has(name)
+      ? <img src={`${import.meta.env.BASE_URL}icons3d/${name}.png`} alt="" draggable={false} loading="lazy" />
+      : <Icon name={name} size={size === 'lg' ? 21 : 15} />}
+  </span>;
 }
 
 // label → [icon, tone]; first match wins

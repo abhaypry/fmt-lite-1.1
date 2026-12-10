@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" type="image/svg+xml" href="logo.svg" />
+<title>Download Sodabook for Android</title>
+<meta name="description" content="Download the Sodabook Android app: broker back-office on your phone." />
+<script>
+  // same light / dark choice as the web app (localStorage fmt_theme), else the device setting
+  (function () {
+    var t = null; try { t = localStorage.getItem('fmt_theme'); } catch (e) {}
+    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  :root, [data-theme="light"] {
+    --bg: #efedf5; --surface: #fff; --surface2: #f5f7fb; --line: #d3dae6; --line2: #e6ebf2;
+    --text: #1b2433; --muted: #6a7489; --title: #2e1a6b; --accent: #7c3aed; --accent-soft: #f0e9fe;
+    --good: #15803d; --warn: #b26a00; --hero: #5b21d6; --hero-text: #fff;
+    --shadow: 0 1px 2px #0f172a14, 0 6px 18px #0f172a10;
+  }
+  [data-theme="dark"] {
+    --bg: #0b0a10; --surface: #15131c; --surface2: #1b1824; --line: #2a2636; --line2: #211e2b;
+    --text: #e3e9f3; --muted: #8d9bb3; --title: #ddd2ff; --accent: #8b5cf6; --accent-soft: #261e3b;
+    --good: #4ade80; --warn: #fbbf24; --hero: #1d1236; --hero-text: #e3e9f3;
+    --shadow: 0 1px 2px #0006, 0 8px 22px #0005;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font-family: "Inter Variable", "Segoe UI", system-ui, Arial, sans-serif; color: var(--text); font-size: 15px; line-height: 1.5;
+    background: radial-gradient(900px 500px at 15% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent), var(--bg); -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); }
+  .wrap { width: min(720px, 100%); margin: 0 auto; padding: 32px 18px 40px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; }
+  .hero { background: var(--hero); color: var(--hero-text); padding: 30px 30px 28px; display: flex; gap: 22px; align-items: center; }
+  .logo { width: 80px; height: 80px; flex: none; filter: drop-shadow(0 8px 16px #0006); }
+  .hero h1 { margin: 0; font-size: 30px; letter-spacing: .3px; line-height: 1.1; }
+  .hero p { margin: 6px 0 0; opacity: .8; font-size: 14px; }
+  .main { padding: 26px 30px 30px; }
+  .get { display: grid; grid-template-columns: 1fr auto; gap: 26px; align-items: center; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; padding: 12px 20px; border-radius: 14px;
+    background: var(--accent); color: #fff; font-size: 18px; font-weight: 700; text-decoration: none; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: translateY(1px); }
+  .meta { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+  .qr { text-align: center; color: var(--muted); font-size: 12px; }
+  .qr svg { display: block; width: 148px; height: 148px; padding: 8px; background: #fff; border-radius: 12px; border: 1px solid var(--line); margin: 0 auto 6px; }
+  .note { margin-top: 22px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 13.5px; }
+  h2 { font-size: 16px; color: var(--title); margin: 28px 0 12px; }
+  ol.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; counter-reset: s; }
+  ol.steps li { counter-increment: s; display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--surface2); border: 1px solid var(--line2); border-radius: 12px; }
+  ol.steps li::before { content: counter(s); flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--accent); color: #fff; }
+  ol.steps b { color: var(--title); }
+  .feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .feat div { padding: 12px; border-radius: 12px; background: var(--accent-soft); font-size: 13px; }
+  .feat b { display: block; color: var(--title); margin-bottom: 2px; }
+  .foot { margin-top: 18px; text-align: center; font-size: 13px; color: var(--muted); }
+  .phone-only { display: none; }
+  @media (max-width: 600px) {
+    .wrap { padding: 0 0 28px; }
+    .card { border-radius: 0; border: none; box-shadow: none; background: transparent; }
+    .hero { padding: 28px 20px 40px; border-radius: 0 0 28px 28px; }
+    .hero h1 { font-size: 26px; }
+    .logo { width: 68px; height: 68px; }
+    .main { margin: -22px 12px 0; padding: 20px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+    .get { grid-template-columns: 1fr; }
+    .qr { display: none; }
+    .feat { grid-template-columns: 1fr; }
+    .phone-only { display: block; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="hero">
+        <img class="logo" src="logo.svg" alt="Sodabook" />
+        <div>
+          <h1>Sodabook for Android</h1>
+          <p>Broker back-office for MCX · NCDEX · NSE · BSE, on your phone</p>
+        </div>
+      </div>
+      <div class="main">
+        <div class="get">
+          <div>
+            <a class="btn" id="dl" href="app/Sodabook.apk" download="Sodabook.apk">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+              Download app
+            </a>
+            <div class="meta" id="meta">Android 7.0 or newer · free</div>
+          </div>
+          <div class="qr">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges" aria-label="QR code for the download link"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#1b2433" d="M1 1.5h7m2 0h1m1 0h4m1 0h2m1 0h5m2 0h7M1 2.5h1m5 0h1m2 0h1m3 0h5m8 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m1 0h2m1 0h3m1 0h2m1 0h1m2 0h2m1 0h1m1 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h1m3 0h1m1 0h1m1 0h2m1 0h1m2 0h2m2 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h1m1 0h3m2 0h1m2 0h2m1 0h1m4 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h2m4 0h3m3 0h2m4 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h2m2 0h1m2 0h1m3 0h1m1 0h1m1 0h1M1 9.5h1m1 0h5m2 0h2m2 0h1m1 0h1m1 0h1m1 0h1m2 0h2m2 0h5M4 10.5h2m3 0h1m1 0h1m1 0h1m3 0h1m1 0h3m1 0h2m2 0h2m1 0h4M1 11.5h1m1 0h1m3 0h1m1 0h2m2 0h1m2 0h1m2 0h1m3 0h1m5 0h1m1 0h2M1 12.5h3m1 0h2m1 0h1m1 0h2m3 0h1m1 0h1m3 0h3m1 0h2m2 0h4M2 13.5h7m1 0h1m1 0h2m2 0h1m1 0h1m4 0h1m1 0h1m3 0h2m2 0h1M1 14.5h3m6 0h2m2 0h4m2 0h3m1 0h2m1 0h2m1 0h4M2 15.5h2m1 0h1m1 0h2m1 0h1m1 0h1m1 0h1m3 0h2m1 0h1m3 0h5m1 0h2M3 16.5h1m1 0h2m1 0h3m2 0h3m1 0h1m1 0h4m2 0h3m1 0h3M1 17.5h2m1 0h1m1 0h3m2 0h2m2 0h1m2 0h4m1 0h1m1 0h2m1 0h2m3 0h1M2 18.5h3m1 0h1m1 0h4m1 0h1m1 0h1m1 0h1m1 0h6m2 0h2m1 0h2m1 0h1M1 19.5h2m1 0h1m1 0h4m2 0h1m1 0h4m1 0h1m1 0h3m1 0h5m1 0h2M2 20.5h2m2 0h1m1 0h4m1 0h1m3 0h1m1 0h1m2 0h1m2 0h7M1 21.5h1m2 0h1m1 0h2m1 0h2m1 0h1m1 0h1m2 0h2m1 0h1m2 0h2m1 0h1m1 0h3m1 0h2M1 22.5h1m8 0h3m2 0h2m1 0h4m2 0h1m2 0h2m1 0h2m1 0h1M1 23.5h1m1 0h1m1 0h1m1 0h1m1 0h5m1 0h4m2 0h2m2 0h1m4 0h3M1 24.5h1m2 0h3m1 0h2m2 0h1m2 0h2m2 0h5m1 0h2m1 0h1m2 0h1M1 25.5h1m3 0h1m1 0h2m1 0h7m1 0h1m1 0h1m4 0h5m3 0h1M9 26.5h1m8 0h5m2 0h1m3 0h1m1 0h1m1 0h1M1 27.5h7m8 0h4m1 0h2m1 0h2m1 0h1m1 0h1m1 0h2M1 28.5h1m5 0h1m1 0h2m1 0h1m1 0h1m2 0h1m2 0h6m3 0h4M1 29.5h1m1 0h3m1 0h1m1 0h1m2 0h2m1 0h1m3 0h1m3 0h1m1 0h6m1 0h2M1 30.5h1m1 0h3m1 0h1m1 0h3m2 0h1m1 0h6m4 0h1m2 0h2m1 0h2M1 31.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h2m3 0h1m3 0h1m1 0h1m1 0h2m1 0h2M1 32.5h1m5 0h1m3 0h2m1 0h2m1 0h1m2 0h1m1 0h1m1 0h1m4 0h1m1 0h1M1 33.5h7m1 0h4m2 0h1m2 0h1m4 0h4m1 0h1m1 0h1m1 0h1"/></svg>
+            On a computer? Scan with your phone camera.
+          </div>
+        </div>
+
+        <div class="note phone-only">
+          Opened this from WhatsApp, Instagram or Telegram and nothing downloads? Tap <b>⋮</b> and choose <b>Open in Chrome</b>, then tap Download again.
+        </div>
+
+        <h2>How to install</h2>
+        <ol class="steps">
+          <li><span>Tap <b>Download app</b>. Chrome may ask "Download anyway?". Tap <b>Download</b>.</span></li>
+          <li><span>When it finishes, tap <b>Open</b> (or open <b>Sodabook.apk</b> from your Downloads).</span></li>
+          <li><span>If asked, allow <b>Install unknown apps</b> for Chrome, then go back and tap <b>Install</b>.</span></li>
+          <li><span>If Play Protect says "App blocked", tap <b>More details</b>, then <b>Install anyway</b>. The app comes from this site, not the Play Store.</span></li>
+          <li><span>Open <b>Sodabook</b> and log in with your usual user id and password.</span></li>
+        </ol>
+
+        <h2>Why the app</h2>
+        <div class="feat">
+          <div><b>Same as the website</b>Your data and login, live from the same server.</div>
+          <div><b>Updates itself</b>New versions install from inside the app. Install once.</div>
+          <div><b>Made for phones</b>Full screen, big buttons, one tap to open.</div>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><a href="./">Open Sodabook in the browser instead</a></div>
+  </div>
+<script>
+  fetch('android.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    var m = document.getElementById('meta');
+    m.textContent = 'Version ' + j.versionName + ' · Android 7.0 or newer · free';
+    if (j.apk) document.getElementById('dl').setAttribute('href', j.apk);
+    return fetch(j.apk || 'app/Sodabook.apk', { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+      var n = +r.headers.get('content-length');
+      if (n) m.textContent = 'Version ' + j.versionName + ' · ' + (n / 1048576).toFixed(1) + ' MB · Android 7.0 or newer · free';
+    });
+  }).catch(function () {});
+</script>
+</body>
+</html>

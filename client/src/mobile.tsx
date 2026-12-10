@@ -5,8 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ctx } from './api';
 import { MENU, MenuNode, TOOLBAR1, TOOLBAR2, ToolBtn } from './menu';
 import { WinCtx, enterToNext } from './components/fmt';
-import { Icon, Tile, iconFor } from './components/Icons';
+import { AppLogo, Icon, Tile, iconFor } from './components/Icons';
 import { Screen } from './screens';
+import { resetPageZoom } from './zoom';
 import './mobile.css';
 
 /* ---------------- layout choice ---------------- */
@@ -182,6 +183,8 @@ export function MobileShell({ user, ctx, companies, theme, toggleTheme, onLogout
   const top = wins[wins.length - 1];
   const dTop = drill[drill.length - 1];
   useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [tab, drill.length]);
+  // a screen opened or closed: the page goes back to normal size if it was pinch-zoomed
+  useEffect(() => { resetPageZoom(); }, [tab, drill.length, top?.id]);
   useEffect(() => { syncBars('--appbar', top ? '--bg' : '--navbar'); }, [theme, !!top]);
 
   const tabTitle: Record<TabId, string> = { home: 'Sodabook', entry: 'Data Entry', reports: 'Reports', masters: 'Masters', more: 'More' };
@@ -201,7 +204,7 @@ export function MobileShell({ user, ctx, companies, theme, toggleTheme, onLogout
       <header className={'ms-bar' + (!top && !dTop && tab === 'home' ? ' flat' : '')}>
         {(top || dTop || tab !== 'home')
           ? <button className="ms-ib" aria-label="Back" onClick={back}><Icon name="chevron" size={22} /></button>
-          : <span className="ms-logo">SB</span>}
+          : <span className="ms-logo"><AppLogo size={38} /></span>}
         <div className="ms-title"><b>{title}</b>{subtitle && <small>{subtitle}</small>}</div>
         {!top && <button className="ms-ib" aria-label="Switch light / dark theme" onClick={toggleTheme}><Icon name={theme === 'light' ? 'moon' : 'sun'} size={20} /></button>}
       </header>

@@ -1,5 +1,5 @@
 # Supabase CLI project config (only what Sodabook needs).
-project_id = "fmt-lite"
+project_id = "sodabook"
 
 [functions.api]
 # The app has its own login + signed session token, so the Supabase JWT gate is off.

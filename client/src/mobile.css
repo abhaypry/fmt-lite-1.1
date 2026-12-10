@@ -2,12 +2,12 @@
    desktop screens reflowed for touch: one-column forms, bigger fields, sticky button bar,
    pick lists as bottom sheets. */
 :root, [data-theme="light"] {
-  --appbar: #1f3f9e; --appbar-text: #ffffff; --appbar-soft: #ffffff2e;
-  --navbar: #ffffff; --nav-pill: #dfe7fd;
+  --appbar: #5b21d6; --appbar-text: #ffffff; --appbar-soft: #ffffff2e;
+  --navbar: #ffffff; --nav-pill: #ece3fe;
 }
 [data-theme="dark"] {
-  --appbar: #111a29; --appbar-text: #e3e9f3; --appbar-soft: #ffffff1a;
-  --navbar: #131c2a; --nav-pill: #24365f;
+  --appbar: #3d1a8c; --appbar-text: #f6f1ff; --appbar-soft: #ffffff22;
+  --navbar: #160f26; --nav-pill: #3b2a6b;
 }
 
 html.m { -webkit-tap-highlight-color: transparent; }
@@ -23,8 +23,8 @@ html.m label { font-size: 13px; }
 .ms { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); }
 .ms-bar { flex: none; display: flex; align-items: center; gap: 4px; min-height: 58px; padding: 6px 6px 6px 8px;
   background: var(--appbar); color: var(--appbar-text); box-shadow: 0 2px 10px #0f172a26; position: relative; z-index: 5; }
-.ms-logo { font-weight: 800; letter-spacing: 2px; font-size: 15px; padding: 6px 10px; margin-right: 6px;
-  border-radius: 10px; background: var(--appbar-soft); }
+.ms-logo { display: grid; place-items: center; margin: 0 6px 0 2px; }
+.ms-logo .app-logo { display: block; filter: drop-shadow(0 3px 6px #0006); }
 .ms-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .ms-title b { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms-title small { font-size: 12px; opacity: .78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -60,7 +60,7 @@ html.m .ms-row:last-child { border-bottom: none; }
 html.m .ms-row:active { background: var(--accent-soft); transform: none; }
 html.m .ms-row:hover:not(:disabled) { color: var(--text); }
 html.m .ms-row.danger .ms-row-t { color: var(--bad); }
-.ms-row .tile.lg { width: 40px; height: 40px; border-radius: 12px; }
+.ms-row .tile.lg { width: 36px; height: 36px; border-radius: 11px; }
 .ms-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ms-row-t small { font-size: 12px; color: var(--muted); font-weight: 400; }
 .ms-chev { color: var(--muted); display: flex; }
@@ -76,7 +76,8 @@ html.m .ms-row.danger .ms-row-t { color: var(--bad); }
 
 /* Home */
 .ms-hero { position: relative; overflow: hidden; margin: -14px -14px 16px; padding: 6px 20px 26px; color: var(--appbar-text);
-  background: var(--appbar); border-radius: 0 0 26px 26px; }
+  background: linear-gradient(165deg, color-mix(in srgb, var(--appbar) 65%, #a855f7) 0%, var(--appbar) 70%);
+  border-radius: 0 0 26px 26px; box-shadow: 0 8px 20px -10px #3b0d8a99; }
 .ms-hero::after { content: ''; position: absolute; right: -60px; top: -40px; width: 220px; height: 220px; border-radius: 50%;
   background: radial-gradient(circle, #ffffff22, transparent 70%); pointer-events: none; }
 .ms-hero-co { font-size: 22px; font-weight: 800; line-height: 1.2; margin-bottom: 10px; }
@@ -88,13 +89,23 @@ html.m .ms-row.danger .ms-row-t { color: var(--bad); }
   background: var(--surface); border: 1px solid var(--line); border-radius: 26px; box-shadow: 0 6px 20px -8px #0f172a40; color: var(--muted); }
 html.m .ms-search input { border: none; background: transparent; box-shadow: none; padding: 12px 0; min-height: 50px; }
 html.m .ms-search input:focus { box-shadow: none; background: transparent; }
-.ms-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 16px; padding: 12px 6px; }
-html.m .ms-gi { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; min-height: 0; padding: 8px 2px; border: none;
-  background: transparent; box-shadow: none; font-size: 12px; font-weight: 600; line-height: 1.2; text-align: center; color: var(--text); }
-html.m .ms-gi:active { background: var(--accent-soft); transform: none; border-radius: 12px; }
-html.m .ms-gi:hover:not(:disabled) { color: var(--text); }
-.ms-gi .tile.lg { width: 48px; height: 48px; border-radius: 15px; }
+.ms-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px 10px; padding-top: 18px; }
+/* District-style cards: a compact card with its name at the bottom; the 3D icon sits half outside the top edge */
+html.m .ms-gi { position: relative; overflow: visible; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  min-width: 0; min-height: 54px; padding: 24px 4px 8px; border-radius: 14px; font-size: 11px; font-weight: 600; line-height: 1.2;
+  text-align: center; color: var(--text);
+  background: radial-gradient(80% 70% at 50% 0%, color-mix(in srgb, var(--tone, #7c3aed) 16%, transparent), transparent 75%), linear-gradient(180deg, #ffffff, #f6f3fb);
+  border: 1px solid #e7e2f1; box-shadow: 0 1px 0 #fff inset, 0 6px 14px -10px #2e1a6b55; }
+html.m[data-theme="dark"] .ms-gi {
+  background: radial-gradient(80% 70% at 50% 0%, color-mix(in srgb, var(--tone, #8b5cf6) 24%, transparent), transparent 75%), linear-gradient(180deg, #251c3c, #181226);
+  border-color: #382c55; box-shadow: 0 1px 0 #ffffff0d inset, 0 8px 16px -12px #000; color: #e9e5f3; }
+html.m .ms-gi:active { transform: scale(.96); }
+html.m .ms-gi:hover:not(:disabled) { color: inherit; }
+.ms-gi .tile.lg { position: absolute; top: -17px; left: 50%; translate: -50% 0; width: 36px; height: 36px; background: none; border: none; box-shadow: none; }
+.ms-gi .tile.lg img { width: 100%; height: 100%; filter: drop-shadow(0 4px 4px rgb(0 0 0 / .32)); }
+html.m .ms-gi:has(.tone-blue) { --tone: #3b82f6; } html.m .ms-gi:has(.tone-teal) { --tone: #14b8a6; } html.m .ms-gi:has(.tone-violet) { --tone: #8b5cf6; }
+html.m .ms-gi:has(.tone-green) { --tone: #22c55e; } html.m .ms-gi:has(.tone-amber) { --tone: #f59e0b; } html.m .ms-gi:has(.tone-rose) { --tone: #f43f5e; }
+html.m .ms-gi:has(.tone-slate) { --tone: #94a3b8; } html.m .ms-gi:has(.tone-indigo) { --tone: #6366f1; }
 
 /* ---------- screens, reflowed for a phone ---------- */
 html.m .mdi-window { min-height: 100%; padding: 12px 12px 16px; }
@@ -166,6 +177,7 @@ html.m .dialog-foot button { flex: 1; min-height: 46px; }
 html.m .helplist .dialog-body { display: flex; flex-direction: column; }
 html.m .helplist .gwrap { height: 52vh; order: 2; }
 html.m .helplist input.search { order: 1; margin: 0 0 10px; }
+html.m .helplist .hl-add { order: 3; margin-top: 10px; padding: 12px; border: 1px dashed var(--accent); border-radius: 12px; color: var(--accent); font-size: 15px; text-align: center; width: 100%; }
 html.m .pick-list td { padding: 12px 10px; }
 
 /* report preview: fits the phone, swipe sideways for wide reports */
@@ -188,11 +200,16 @@ html.m .splash-head button { background: var(--appbar-soft); border: none; color
 html.m .splash-body { display: flex; flex-direction: column; flex: 1; }
 html.m .splash-side { border: none; background: var(--appbar); color: var(--appbar-text); padding: 8px 18px 30px; border-radius: 0 0 28px 28px; }
 html.m .splash-side .brand { color: var(--appbar-text); font-size: 44px; margin-top: 4px; }
+html.m .splash-side .app-logo { width: 60px; height: 60px; margin-top: 4px; filter: drop-shadow(0 6px 14px #0007); }
 html.m .splash-side .credit { color: var(--appbar-text); opacity: .75; font-size: 12.5px; }
 html.m .splash-main { margin: -14px 14px 20px; padding: 20px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
 html.m .splash-main .err { margin-left: 0 !important; }
 html.m .splash-main .right button { flex: 1 1 0; min-height: 50px; font-size: 16px; }
 html.m .dlg-title { font-size: 17px; }
+html.m .app-card { margin: 0 14px 22px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+html.m .app-card .app-txt b { font-size: 14.5px; }
+html.m .app-card .app-go { padding: 12px; border-radius: 12px; }
+html.m .app-card .lbl { display: none; }
 .ms-bar.flat { box-shadow: none; }
 /* desktop-only / phone-only bits inside screens */
 .m-only { display: none !important; }

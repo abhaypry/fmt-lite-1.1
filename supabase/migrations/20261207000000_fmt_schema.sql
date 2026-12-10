@@ -1,4 +1,4 @@
--- FMT Lite 1.1 — Postgres schema for Supabase.
+-- Sodabook — Postgres schema for Supabase.
 -- Same tables/columns as the original SQLite (and the FMT Pro Jet) schema.
 -- Identifiers are unquoted, so Postgres stores them in lower case; the API
 -- maps result keys back to their original spelling (see functions/api/names.js).

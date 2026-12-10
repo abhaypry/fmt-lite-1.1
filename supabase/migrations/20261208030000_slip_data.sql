@@ -7,7 +7,7 @@
 --     MEMB_NO = the client, no MEM_NO.
 --   * Brokerage is worked out when the day is saved and kept on the row
 --     (SEL_/BUY_BKRG_RATE, _AMT, _OPT P percent / Q per lot, _MTHD = Bkrg. Cal. Opt).
--- FMT Lite keeps every company-year in one database, so YR_CODE and an ID are added;
+-- Sodabook keeps every company-year in one database, so YR_CODE and an ID are added;
 -- SEGMENT (FUT / EQ) keeps futures and equity apart; SRC_ID = the DTRN_DATA row it came from.
 -- FMT Pro's CHECK column is left out (a reserved word in Postgres; always 'N' there).
 CREATE TABLE IF NOT EXISTS SLIP_DATA (

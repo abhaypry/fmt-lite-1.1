@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, Ctx } from './api';
 import { Icon } from './components/Icons';
 import { money, cls, fyDate, Win, Panel, BtnBar, CmdBar, Lookup, HelpList, Dialog, MsgBox, MsgBoxBtn, HelpCol, focusNext, ReportScreen, OptGroup, CheckGroup, Viewer, DataGrid, Cell, useWin } from './components/fmt';
@@ -120,11 +121,14 @@ const fields = (el: Element | null | undefined) => Array.from(el?.querySelectorA
    blank code, or one not in the list, opens the Help List seeking what was typed; Enter
    on a known code moves on. After a pick the cursor stays on the cell (Enter again moves
    on). F2 and double-click open the list too (tap on a phone). */
-function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, readOnly, empty }:
+function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, onDone, readOnly, empty, addNew }:
   { value?: string; rows: any[]; codeKey: string; cols: HelpCol[]; title: string; onChange: (v: string, row?: any) => void; width?: number;
-    onDone?: (el: HTMLInputElement, row: any) => boolean | void; readOnly?: boolean; empty?: string }) {
+    onDone?: (el: HTMLInputElement, row: any) => boolean | void; readOnly?: boolean; empty?: string;
+    /** FMT Pro's "Press F3 To Add New": the add form; done(row) picks the new row, done() cancels */
+    addNew?: (done: (row?: any) => void) => React.ReactNode }) {
   const ref = useRef<HTMLInputElement>(null);
   const [help, setHelp] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const find = (v: string) => rows.find(r => String(r[codeKey]).toUpperCase() === v.toUpperCase());
   const done = (row: any) => { const el = ref.current; if (!el) return; if (!(onDone && onDone(el, row))) focusNext(el); };
   const refocus = () => { const go = () => { ref.current?.focus(); ref.current?.select(); }; go(); setTimeout(go, 0); };
@@ -145,9 +149,65 @@ function CodeCell({ value, rows, codeKey, cols, title, onChange, width = 100, on
         done(row);
       }} />
     {help != null && <HelpList title={title} cols={cols} rows={rows} initial={help} empty={empty}
+      onAdd={addNew && (() => { setHelp(null); setAdding(true); })}
       onClose={() => { setHelp(null); refocus(); }}
       onPick={r => { setHelp(null); onChange(String(r[codeKey]), r); refocus(); }} />}
+    {adding && addNew && createPortal(addNew(row => { setAdding(false); if (row) onChange(String(row[codeKey]), row); refocus(); }), document.body)}
   </span>;
+}
+
+/* FMT Pro's F3 in the Cont.No Help List: a new contract of the symbol. The contract number
+   is the expiry date (YYYY-MM-DD) and its name DDMMMYYYY (20JAN2027), as in Contract Master. */
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const contName = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(8, 10) + MON[+d.slice(5, 7) - 1] + d.slice(0, 4) : '');
+function NewContract({ ctx, ex, syms, sym, minDate, conts, onDone }:
+  { ctx: Ctx; ex: string; syms: any[]; sym?: string; minDate: string; conts: any[]; onDone: (row?: any) => void }) {
+  const [cmd, setCmd] = useState(sym || '');
+  const [exp, setExp] = useState('');
+  const [price, setPrice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const s = syms.find(x => x.CMD_CODE === cmd);
+  const [lot, setLot] = useState<string>(() => String(syms.find(x => x.CMD_CODE === sym)?.LOT_UNIT || ''));
+  async function save(e?: any) {
+    e?.preventDefault(); setErr('');
+    if (!s) { setErr('Pick a symbol'); return; }
+    if (!exp) { setErr('Pick the expiry date'); return; }
+    if (exp < minDate) { setErr('Expiry date is before the transaction date'); return; }
+    const old = conts.find(c => c.CMD_CODE === cmd && c.CONT_NO === exp);
+    if (old) { onDone(old); return; }
+    const row: any = { CO_CODE: ctx.co, EXCN_CODE: ex, CMD_TYPE: s.CMD_TYPE || '', CMD_CODE: cmd, CONT_NO: exp, CONT_NAME: contName(exp),
+      Expiry_Date: exp, Contract_End_Date: exp, Base_Price: +price || 0, Tradable_Lot: +lot || 0 };
+    setBusy(true);
+    try { await api.saveMaster('CONT_MAST', row); onDone(row); }
+    catch (ex: any) { setErr(ex.message); setBusy(false); }
+  }
+  return (
+    <div className="overlay" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onDone(); } }}>
+      <form className="dialog" style={{ width: 440 }} onSubmit={save} onMouseDown={e => e.stopPropagation()}>
+        <div className="dialog-head">Contract Master — New Contract<button type="button" className="x" onClick={() => onDone()}>×</button></div>
+        <div className="dialog-body">
+          <div className="kv nc-kv">
+            <label>Exchange Code</label><input className="ro" readOnly tabIndex={-1} value={ex} />
+            <label>Symbol (Script) Code</label>
+            {sym ? <input className="ro" readOnly tabIndex={-1} value={`${cmd}${s?.CMD_TYPE ? '  ·  ' + s.CMD_TYPE : ''}`} />
+              : <select value={cmd} onChange={e => { setCmd(e.target.value); setLot(String(syms.find(x => x.CMD_CODE === e.target.value)?.LOT_UNIT || '')); }}>
+                  <option value="" />{syms.map(x => <option key={x.CMD_CODE} value={x.CMD_CODE}>{x.CMD_CODE} — {x.CMD_TYPE}</option>)}</select>}
+            <label>Expiry Date</label><input type="date" autoFocus={!!sym} min={minDate} value={exp} onChange={e => setExp(e.target.value)} />
+            <label>Contract No</label><input className="ro" readOnly tabIndex={-1} value={exp} placeholder="YYYY-MM-DD (the expiry date)" />
+            <label>Contract Name</label><input className="ro" readOnly tabIndex={-1} value={contName(exp)} placeholder="DDMMMYYYY" />
+            <label>Base Price</label><input className="num" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} />
+            <label>Tradable Lot</label><input className="num" inputMode="numeric" value={lot} onChange={e => setLot(e.target.value)} />
+          </div>
+          {err && <div className="err">{err}</div>}
+        </div>
+        <div className="dialog-foot">
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <button type="button" onClick={() => onDone()}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
 }
 
 export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
@@ -388,7 +448,9 @@ export function FutureTrans({ ctx, base }: { ctx: Ctx; base: TrnBase }) {
                     empty={`No ${ex} symbols yet. Add them in Master › Symbol Master (exchange ${ex}).`}
                     onChange={(v, r) => setL(i, { CMD_CODE: v, ...(r && !contOf(l.CONT_NO, v) ? { CONT_NO: '' } : {}) })} /></td>
                   <td className="inp"><CodeCell value={l.CONT_NO} rows={contRows} codeKey="CONT_NO" cols={contHelpCols} title="Help..." width={120} readOnly={ro}
-                    empty={`No ${ex} contracts${l.CMD_CODE ? ' for ' + l.CMD_CODE : ''} open on this date. Add them in Master › Contract Master.`}
+                    empty={`No ${ex} contracts${l.CMD_CODE ? ' for ' + l.CMD_CODE : ''} open on this date. Add one with “Add New” below.`}
+                    addNew={done => <NewContract ctx={ctx} ex={ex} syms={syms} sym={l.CMD_CODE} minDate={date} conts={conts}
+                      onDone={r => { if (r && !contOf(r.CONT_NO, r.CMD_CODE)) setConts(cs => [...cs, r]); done(r); }} />}
                     onChange={(v, r) => setL(i, { CONT_NO: v, ...(r ? { CMD_CODE: r.CMD_CODE } : {}), ...(opening && r && !l.RATE ? { RATE: r.Base_Price } : {}) })} /></td>
                 </>}
                 {single && <td className="inp"><select value={l.SIGN || 'S'} disabled={ro} onChange={e => setL(i, { SIGN: e.target.value })}>
