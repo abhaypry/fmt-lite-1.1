@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="accent">#2F5BD3</color>
-    <color name="bar">#1F3F9E</color>
-    <color name="bg">#E9EDF3</color>
-    <color name="ic_bg">#2F5BD3</color>
+    <color name="accent">#7C3AED</color>
+    <color name="bar">#5B21D6</color>
+    <color name="bg">#EFEDF5</color>
+    <color name="ic_bg">#7C3AED</color>
 </resources>
