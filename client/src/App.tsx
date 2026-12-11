@@ -13,9 +13,6 @@ function useTheme() {
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('fmt_theme', theme); }, [theme]);
   return [theme, () => setTheme(t => (t === 'light' ? 'dark' : 'light'))] as const;
 }
-function ThemeBtn({ theme, toggle }: { theme: string; toggle: () => void }) {
-  return <button className="sm" title="Switch light / dark theme" onClick={toggle}><Icon name={theme === 'light' ? 'moon' : 'sun'} size={14} />{theme === 'light' ? 'Dark' : 'Light'}</button>;
-}
 
 export default function App() {
   const [theme, toggle] = useTheme();
@@ -25,11 +22,10 @@ export default function App() {
   const [companies, setCompanies] = useState<any[] | null>(null); // null = not loaded yet
   useEffect(() => { if (user) api.companies().then(setCompanies).catch(() => {}); }, [user]);
 
-  const themeBtn = <ThemeBtn theme={theme} toggle={toggle} />;
   // login / company screens: phone status bar takes the header colour
   useEffect(() => { if (mobile && !(user && ctx)) syncBars('--appbar', '--bg'); }, [mobile, user, ctx, theme]);
-  if (!user) return <Login themeBtn={themeBtn} onDone={(u, remember) => { session.login(u, remember); setUser(u); }} />;
-  if (!ctx) return <PickCompany themeBtn={themeBtn} user={user} companies={companies}
+  if (!user) return <Login onDone={(u, remember) => { session.login(u, remember); setUser(u); }} />;
+  if (!ctx) return <PickCompany user={user} companies={companies}
     onCreated={() => api.companies().then(setCompanies)}
     onExit={() => { session.clear(); setUser(null); }}
     onDone={c => { setCtx(c); session.set('fmt_ctx', c); }} />;
@@ -37,7 +33,7 @@ export default function App() {
   const onSwitch = () => { session.remove('fmt_ctx'); setCtx(null); };
   if (mobile) return <MobileShell user={user} ctx={ctx} companies={companies || []} theme={theme} toggleTheme={toggle}
     onLogout={onLogout} onSwitch={onSwitch} />;
-  return <Shell themeBtn={themeBtn} user={user} ctx={ctx} companies={companies || []} onLogout={onLogout} onSwitch={onSwitch} />;
+  return <Shell theme={theme} toggleTheme={toggle} user={user} ctx={ctx} companies={companies || []} onLogout={onLogout} onSwitch={onSwitch} />;
 }
 
 /* ---------------- Login Screen ---------------- */
@@ -50,7 +46,7 @@ function SplashSide({ children }: { children?: any }) {
     </div>
   );
 }
-function Login({ onDone, themeBtn }: { onDone: (u: any, remember: boolean) => void; themeBtn: any }) {
+function Login({ onDone }: { onDone: (u: any, remember: boolean) => void }) {
   const [u, setU] = useState('Administrator');
   const [p, setP] = useState('');
   const [remember, setRemember] = useState(() => localStorage.getItem('fmt_remember') !== 'N');
@@ -63,7 +59,7 @@ function Login({ onDone, themeBtn }: { onDone: (u: any, remember: boolean) => vo
   return (
     <div className="splash">
       <div className="splash-card">
-        <div className="splash-head"><h1>Broker Back Office</h1><span style={{ marginLeft: 'auto' }}>{themeBtn}</span></div>
+        <div className="splash-head"><h1>Broker Back Office</h1></div>
         <div className="splash-body">
           <SplashSide />
           <form className="splash-main" onSubmit={go}>
@@ -110,7 +106,7 @@ function currentFY() {
   return { yr: `${String(y).slice(2)}${String(y + 1).slice(2)}`, yrName: `${y}-${y + 1}`, opdt: `${y}-04-01`, cldt: `${y + 1}-03-31` };
 }
 
-function NewCompany({ user, themeBtn, first, onCancel, onCreated }: any) {
+function NewCompany({ user, first, onCancel, onCreated }: any) {
   const [f, setF] = useState({ co: '01', name: '', city: '', ...currentFY(), demo: false });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -122,7 +118,7 @@ function NewCompany({ user, themeBtn, first, onCancel, onCreated }: any) {
   return (
     <div className="splash">
       <div className="splash-card">
-        <div className="splash-head"><h1>New Company</h1><span className="ver">Welcome, {user.US_NAME}</span><span style={{ marginLeft: 'auto' }}>{themeBtn}</span></div>
+        <div className="splash-head"><h1>New Company</h1><span className="ver">Welcome, {user.US_NAME}</span></div>
         <div className="splash-body">
           <SplashSide />
           <form className="splash-main" onSubmit={go}>
@@ -149,22 +145,76 @@ function NewCompany({ user, themeBtn, first, onCancel, onCreated }: any) {
   );
 }
 
-function PickCompany({ user, companies, onDone, onExit, onCreated, themeBtn }: any) {
+// year after the company's latest one, keeping its code style ('2026' or '2627')
+function nextFY(years: any[]) {
+  const last = years[years.length - 1];
+  if (!last) return currentFY();
+  const code = String(last.YR_CODE);
+  const from = last.YR_OPDT ? +String(last.YR_OPDT).slice(0, 4)
+    : /^(19|20)\d\d$/.test(code) ? +code : /^\d{4}$/.test(code) ? 2000 + +code.slice(0, 2) : NaN;
+  if (isNaN(from)) return currentFY();
+  const y = from + 1;
+  const yr = /^(19|20)\d\d$/.test(code) ? String(y) : `${String(y).slice(2)}${String(y + 1).slice(2)}`;
+  return { yr, yrName: `${y}-${y + 1}`, opdt: `${y}-04-01`, cldt: `${y + 1}-03-31` };
+}
+
+function NewYear({ user, company, years, onCancel, onCreated }: any) {
+  const [f, setF] = useState(() => nextFY(years));
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  async function go(e: any) {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try { await api.createYear({ co: company.CO_CODE, ...f }); onCreated(f.yr); } catch (ex: any) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="splash">
+      <div className="splash-card">
+        <div className="splash-head"><h1>New Year</h1><span className="ver">Welcome, {user.US_NAME}</span></div>
+        <div className="splash-body">
+          <SplashSide />
+          <form className="splash-main" onSubmit={go}>
+            <div className="kv">
+              <label>Company</label><input value={`${company.CO_CODE} - ${company.CO_NAME}`} readOnly tabIndex={-1} />
+              <label>Year Code</label><input value={f.yr} onChange={set('yr')} maxLength={4} required autoFocus />
+              <label>Year Name</label><input value={f.yrName} onChange={set('yrName')} required />
+              <label>Year From</label><input type="date" value={f.opdt} onChange={set('opdt')} required />
+              <label>Year To</label><input type="date" value={f.cldt} onChange={set('cldt')} required />
+            </div>
+            {err && <div className="err" style={{ marginLeft: 132 }}>{err}</div>}
+            <div className="right" style={{ marginTop: 22 }}>
+              <button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create'}</button>
+              <button type="button" onClick={onCancel}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PickCompany({ user, companies, onDone, onExit, onCreated }: any) {
   const [co, setCo] = useState('');
   const [years, setYears] = useState<any[]>([]);
   const [yr, setYr] = useState('');
   const [adding, setAdding] = useState(false);
+  const [addingYr, setAddingYr] = useState(false);
   const list: any[] = companies || [];
   useEffect(() => { if (!co && list[0]) setCo(list[0].CO_CODE); }, [companies]);
-  useEffect(() => { if (co) api.years(co).then((y: any[]) => { setYears(y); setYr(y[0]?.YR_CODE || ''); }); }, [co]);
+  const loadYears = (pick?: string) => api.years(co).then((y: any[]) => { setYears(y); setYr(pick || y[0]?.YR_CODE || ''); });
+  useEffect(() => { if (co) loadYears(); }, [co]);
   const first = companies !== null && !list.length;
-  if (adding || first) return <NewCompany user={user} themeBtn={themeBtn} first={first}
+  const company = list.find((c: any) => c.CO_CODE === co);
+  if (addingYr && company) return <NewYear user={user} company={company} years={years}
+    onCancel={() => setAddingYr(false)}
+    onCreated={async (y: string) => { await loadYears(y); setAddingYr(false); }} />;
+  if (adding || first) return <NewCompany user={user} first={first}
     onCancel={first ? onExit : () => setAdding(false)}
     onCreated={async (c: string) => { await onCreated(); setCo(c); setAdding(false); }} />;
   return (
     <div className="splash">
       <div className="splash-card">
-        <div className="splash-head"><h1>Company Selection</h1><span className="ver">Welcome, {user.US_NAME}</span><span style={{ marginLeft: 'auto' }}>{themeBtn}</span></div>
+        <div className="splash-head"><h1>Company Selection</h1><span className="ver">Welcome, {user.US_NAME}</span></div>
         <div className="splash-body">
           <SplashSide />
           <form className="splash-main" onSubmit={e => { e.preventDefault(); if (co && yr) onDone({ co, yr, user: user.US_CODE }); }}>
@@ -179,6 +229,7 @@ function PickCompany({ user, companies, onDone, onExit, onCreated, themeBtn }: a
             <div className="right" style={{ marginTop: 22 }}>
               <button className="primary" disabled={!co || !yr}><u className="ak">S</u>elect</button>
               {user.US_LEVEL === '9' && <button type="button" onClick={() => setAdding(true)}>New Company</button>}
+              {user.US_LEVEL === '9' && co && <button type="button" onClick={() => setAddingYr(true)}>New Year</button>}
               <button type="button" onClick={onExit}>E<u className="ak">x</u>it</button>
             </div>
           </form>
@@ -191,7 +242,7 @@ function PickCompany({ user, companies, onDone, onExit, onCreated, themeBtn }: a
 /* ---------------- MDI shell ---------------- */
 interface Tab { id: string; view: string; label: string }
 
-function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
+function Shell({ user, ctx, companies, onLogout, onSwitch, theme, toggleTheme }: any) {
   const company = companies.find((c: any) => c.CO_CODE === ctx.co);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string>('');
@@ -199,10 +250,11 @@ function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
   const open = useCallback((view: string, label: string) => {
     if (view === '__exit') { onLogout(); return; }
     if (view === '__switch') { onSwitch(); return; }
+    if (view === '__theme') { toggleTheme(); return; }
     const id = view + '|' + label;
     setTabs(t => (t.some(x => x.id === id) ? t : [...t, { id, view, label }]));
     setActive(id);
-  }, [onLogout, onSwitch]);
+  }, [onLogout, onSwitch, toggleTheme]);
   const close = useCallback((id: string) => {
     setTabs(t => {
       const i = t.findIndex(x => x.id === id);
@@ -221,16 +273,18 @@ function Shell({ user, ctx, companies, onLogout, onSwitch, themeBtn }: any) {
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   }, [open, close, active]);
 
+  // theme switch lives only here (desktop) and on the phone's More page
   const menu: MenuNode[] = useMemo(() => [...MENU, { label: 'EXIT', children: [
+    { label: theme === 'light' ? 'Dark Theme' : 'Light Theme', view: '__theme' },
     { label: 'Change Company / Year', view: '__switch' },
     { label: 'Log Out', view: '__exit' },
-  ] }], []);
+  ] }], [theme]);
   const month = new Date().toLocaleString('en-IN', { month: '2-digit' });
 
   return (
     <div className="shell">
       <Ribbon menu={menu} onPick={open} right={<><span className="rb-co">{ctx.co} · {company?.CO_NAME}</span>
-        {isNarrow() && <button className="sm" title="Switch to the phone layout" onClick={() => setViewPref('auto')}>Mobile view</button>}{themeBtn}</>} />
+        {isNarrow() && <button className="sm" title="Switch to the phone layout" onClick={() => setViewPref('auto')}>Mobile view</button>}</>} />
       <div className="tabs">
         <div className={'tab' + (!active ? ' active' : '')} onClick={() => setActive('')}><Icon name="home" size={14} /><span>Home</span></div>
         {tabs.map(t => (

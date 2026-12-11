@@ -39,6 +39,7 @@ export const api = {
   login: (user: string, pass: string, remember = false) => req('POST', '/api/login', { user, pass, remember }),
   companies: () => req('GET', '/api/companies'),
   createCompany: (b: any) => req('POST', '/api/companies', b),
+  createYear: (b: any) => req('POST', '/api/years', b),
   years: (co: string) => req('GET', `/api/years?co=${co}`),
 
   master: (t: string, q: Record<string, string> = {}) =>

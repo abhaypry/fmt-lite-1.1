@@ -206,7 +206,6 @@ export function MobileShell({ user, ctx, companies, theme, toggleTheme, onLogout
           ? <button className="ms-ib" aria-label="Back" onClick={back}><Icon name="chevron" size={22} /></button>
           : <span className="ms-logo"><AppLogo size={38} /></span>}
         <div className="ms-title"><b>{title}</b>{subtitle && <small>{subtitle}</small>}</div>
-        {!top && <button className="ms-ib" aria-label="Switch light / dark theme" onClick={toggleTheme}><Icon name={theme === 'light' ? 'moon' : 'sun'} size={20} /></button>}
       </header>
 
       <div className="ms-body" ref={bodyRef} style={{ display: top ? 'none' : undefined }}>

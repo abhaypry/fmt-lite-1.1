@@ -83,29 +83,58 @@ export function Tile({ name, tone, size = 'lg' }: { name: string; tone: Tone; si
   </span>;
 }
 
-// label → [icon, tone]; first match wins
+// label → [icon, tone]; first match wins. Items shown side by side (same menu group, phone
+// home screen, ribbon card) must not share an icon: run a sibling check after changing this.
 const MAP: [RegExp, string, Tone][] = [
-  [/watch/i, 'trending', 'green'],
+  // top-level menus
+  [/^master$/i, 'layers', 'blue'], [/^transaction$/i, 'repeat', 'teal'], [/^reports$/i, 'bars', 'violet'], [/^utility$/i, 'wrench', 'amber'],
+  // import: one per exchange
+  [/import.*\bmcx/i, 'coins', 'teal'], [/import.*ncdex/i, 'scale', 'teal'], [/import.*nmcex/i, 'layers', 'teal'],
+  [/import.*nse deriv/i, 'activity', 'teal'], [/import.*nse equit/i, 'trending', 'teal'], [/import.*bse/i, 'building', 'teal'],
+  [/watch/i, 'monitor', 'green'], [/theme/i, 'moon', 'slate'],
   [/log ?out|^exit/i, 'logout', 'rose'], [/change company|switch/i, 'switch', 'slate'],
-  [/client type/i, 'tag', 'blue'], [/client master|^client$/i, 'user', 'blue'], [/client opening/i, 'wallet', 'blue'],
+  // transaction kinds (client / exchange / opening / demat side of a trade)
+  [/client trans/i, 'user', 'teal'], [/exchange trans/i, 'landmark', 'teal'], [/opening trans/i, 'calendar', 'teal'],
+  [/demat trans/i, 'archive', 'teal'], [/commodity option/i, 'coins', 'teal'],
+  // report groups
+  [/^master report$/i, 'layers', 'violet'], [/^client reports$/i, 'users', 'violet'],
+  [/current settlement rep/i, 'activity', 'violet'], [/close settlement rep/i, 'check', 'violet'],
+  [/equity settlements/i, 'trending', 'amber'], [/data ?base management/i, 'save', 'amber'], [/security maint/i, 'shield', 'slate'],
+  [/parameter and other/i, 'sliders', 'blue'],
+  // settlement report screens
+  [/clearing report exchange/i, 'landmark', 'violet'], [/ankada/i, 'hash', 'violet'],
+  [/bill exchange|bill printing/i, 'printer', 'violet'], [/bill stock market/i, 'building', 'violet'], [/bill ?sum/i, 'tag', 'violet'],
+  [/contract note no/i, 'hash', 'amber'], [/bulk contract/i, 'list', 'amber'], [/back dated/i, 'calendar', 'amber'],
+  [/option list/i, 'list', 'violet'], [/diary/i, 'notebook', 'violet'], [/stock summary/i, 'list', 'violet'],
+  [/cur ?pos$|current poss?ition$/i, 'sliders', 'violet'], [/client balance/i, 'wallet', 'violet'],
+  [/datewise/i, 'calendar', 'teal'], [/commoditywise/i, 'candle', 'teal'], [/eqt ?report/i, 'hash', 'teal'],
+  // accounts
+  [/payment/i, 'coins', 'green'], [/reconcil/i, 'tick', 'green'], [/journal book/i, 'book', 'green'],
+  [/trial balance diff|difference/i, 'calculator', 'indigo'], [/trial zoom/i, 'search', 'indigo'], [/balance zoom/i, 'layers', 'indigo'],
+  [/profit|loss/i, 'wallet', 'indigo'], [/interest/i, 'percent', 'indigo'],
+  // maintenance
+  [/ledger reposting/i, 'refresh', 'amber'], [/renumber/i, 'hash', 'amber'], [/b\/f/i, 'repeat', 'amber'], [/recover/i, 'wrench', 'amber'],
+  [/settlement param/i, 'check', 'slate'],
+  // general rules
+  [/client type/i, 'tag', 'blue'], [/client ?master|^client$/i, 'user', 'blue'], [/client opening/i, 'coins', 'blue'],
   [/user right/i, 'shield', 'slate'], [/terminal/i, 'monitor', 'slate'], [/user/i, 'users', 'slate'],
   [/password/i, 'key', 'slate'], [/exchange master/i, 'landmark', 'blue'], [/symbol|commodity master/i, 'hash', 'blue'],
   [/contract note/i, 'receipt', 'violet'], [/contract book|soda/i, 'list', 'violet'], [/contract/i, 'contract', 'blue'],
-  [/scrip/i, 'trending', 'blue'], [/balance sheet group/i, 'layers', 'blue'], [/balance sheet|balance zoom/i, 'pie', 'indigo'],
-  [/trial|tr\.bal|difference/i, 'scale', 'indigo'], [/account opening/i, 'wallet', 'blue'], [/account master/i, 'book', 'blue'],
-  [/day book/i, 'calendar', 'slate'], [/ledger param|settlement param/i, 'sliders', 'slate'], [/ledger/i, 'book', 'indigo'],
+  [/scrip/i, 'trending', 'blue'], [/balance sheet group/i, 'layers', 'blue'], [/balance sheet/i, 'pie', 'indigo'],
+  [/trial|tr\.bal/i, 'scale', 'indigo'], [/account opening/i, 'wallet', 'blue'], [/account master/i, 'book', 'blue'],
+  [/day book/i, 'calendar', 'slate'], [/ledger param/i, 'sliders', 'slate'], [/ledger/i, 'book', 'indigo'],
   [/tax/i, 'percent', 'slate'], [/instrument/i, 'layers', 'slate'], [/software/i, 'cog', 'slate'], [/company/i, 'building', 'slate'],
-  [/rate/i, 'candle', 'teal'], [/cut/i, 'scissors', 'teal'], [/delivery/i, 'truck', 'teal'], [/option|limit/i, 'target', 'teal'],
-  [/cash/i, 'cash', 'green'], [/bank/i, 'landmark', 'green'], [/rojmel|roj ?mel/i, 'notebook', 'green'], [/journal/i, 'pen', 'green'],
-  [/clearing|clg|ankada|valan/i, 'calculator', 'violet'], [/margin|interest/i, 'bars', 'violet'],
-  [/nop|oliya|position|cur ?pos/i, 'activity', 'violet'], [/bill|receipt|payment/i, 'receipt', 'violet'],
+  [/rate/i, 'activity', 'teal'], [/cut/i, 'scissors', 'teal'], [/delivery/i, 'truck', 'teal'], [/option|limit/i, 'target', 'teal'],
+  [/cash/i, 'cash', 'green'], [/bank/i, 'landmark', 'green'], [/rojmel|roj ?mel/i, 'calendar', 'green'], [/journal/i, 'pen', 'green'],
+  [/clearing|clg|valan/i, 'calculator', 'violet'], [/margin/i, 'shield', 'violet'],
+  [/nop|oliya|position/i, 'activity', 'violet'], [/bill|receipt/i, 'receipt', 'violet'],
   [/brokerage/i, 'coins', 'violet'], [/turn ?over/i, 'repeat', 'violet'], [/roll ?back/i, 'undo', 'amber'],
-  [/settle|posting|generation|bulk/i, 'check', 'amber'], [/backup/i, 'save', 'amber'], [/restore|recover/i, 'refresh', 'amber'],
+  [/settle|posting|generation|bulk/i, 'check', 'amber'], [/backup/i, 'save', 'amber'], [/restore/i, 'refresh', 'amber'],
   [/compress/i, 'archive', 'amber'], [/import/i, 'download', 'teal'], [/calculator/i, 'calculator', 'slate'],
-  [/remove|^all$/i, 'trash', 'rose'], [/missing/i, 'search', 'amber'], [/reposting|renumber|b\/f|maintenance/i, 'wrench', 'amber'],
-  [/profit|loss/i, 'pie', 'indigo'], [/final/i, 'pie', 'indigo'], [/account/i, 'wallet', 'green'],
+  [/remove|^all$/i, 'trash', 'rose'], [/missing/i, 'search', 'amber'], [/maintenance/i, 'wrench', 'amber'],
+  [/final/i, 'pie', 'indigo'], [/account/i, 'wallet', 'green'],
   [/equity|eqt/i, 'trending', 'teal'], [/demat|holding/i, 'archive', 'violet'], [/tran/i, 'repeat', 'teal'],
-  [/report|list|diary|book/i, 'file', 'violet'],
+  [/report|list|book/i, 'file', 'violet'],
 ];
 export function iconFor(label: string): [string, Tone] {
   const m = MAP.find(([re]) => re.test(label));
