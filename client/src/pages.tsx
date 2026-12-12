@@ -901,6 +901,7 @@ export function Settlement({ ctx, title }: { ctx: Ctx; title?: string }) {
   const [result, setResult] = useState<any>(null);
   const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [nopPos, setNopPos] = useState<any>(null);
   useEffect(() => { if (excn.length && !ex) setEx(excn[0].EXCN_CODE); }, [excn]);
   async function run() {
     setMsg(null); setBusy(true);
@@ -955,6 +956,7 @@ export function Reports({ ctx, kind, arg, label }: { ctx: Ctx; kind: string; arg
   const [rate, setRate] = useState('18');
   const [note, setNote] = useState<{ t: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [nopPos, setNopPos] = useState<any>(null);
   useEffect(() => { if (excn.length && !ex) setEx(excn[0].EXCN_CODE); }, [excn]);
   useEffect(() => {
     api.master('MEMB_MAST', { co: ctx.co }).then(setMems).catch(() => {});
@@ -1040,19 +1042,23 @@ export function Reports({ ctx, kind, arg, label }: { ctx: Ctx; kind: string; arg
     <>
       <ReportScreen title={title} params={params} groups={groups} onScreen={run} busy={busy} extra={extra} />
       {show && <Viewer title={title} head={title} sub={subLine} onClose={() => setShow(false)}>
-        <ReportBody kind={kind} data={data} />
+        <ReportBody kind={kind} data={data} onNop={kind === 'nop' ? setNopPos : undefined} />
+        {kind === 'nop' && <p className="no-print muted" style={{ fontSize: 11.5 }}>Click a line to see its trades — Edit Item / Del. Item.</p>}
       </Viewer>}
+      {nopPos && <NopTrades ctx={ctx} excn={ex} upto={date} pos={nopPos} onClose={() => setNopPos(null)}
+        onChanged={async () => { try { setData(await fetchData()); } catch { /* keep the old view */ } }} />}
     </>
   );
 }
 
-function ReportBody({ kind, data }: { kind: string; data: any }) {
+function ReportBody({ kind, data, onNop }: { kind: string; data: any; onNop?: (r: any) => void }) {
   if (!data) return <p>No data.</p>;
   const P = (cols: string[], rows: Cell[][], tot?: Cell[]) => <DataGrid paper cols={cols} rows={rows} tot={tot} />;
   const trn = (t: string) => ({ R: 'Regular', D: 'Delivery', C: 'Cut', O: 'Opening' } as any)[t] || t;
   switch (kind) {
-    case 'nop': return P(['Client', 'Name', 'Contract', 'Buy Lots', 'Sell Lots', 'Net Lots', 'Net Value'],
-      data.map((r: any) => [r.PT_CODE, r.MEM_NAME, r.CONT_NO, r.buyLots, r.selLots, { n: r.netLots }, { n: r.netVal, m: 1 }]));
+    case 'nop': return <DataGrid paper cols={['Client', 'Name', 'Symbol', 'Contract', 'Buy Lots', 'Sell Lots', 'Net Lots', 'Net Value']}
+      rows={data.map((r: any) => [r.PT_CODE, r.MEM_NAME, r.CMD_CODE, r.CONT_NO, r.buyLots, r.selLots, { n: r.netLots }, { n: r.netVal, m: 1 }])}
+      onRow={onNop && (i => onNop(data[i]))} rowTitle="Show trades — Edit / Delete" />;
     case 'bill': return <>{P(['Bill', 'Client', 'Contract', 'Profit', 'Brokerage', 'STT', 'Exch', 'Stamp', 'GST', 'Net Amt'],
       data.rows.map((r: any) => [r.BILL_NO, r.PT_CODE + ' ' + (r.MEM_NAME || ''), r.CONT_NO, { n: r.PROFIT, m: 1 }, { n: r.BROKERAGE, m: 1 }, { n: r.STT, m: 1 }, { n: r.EXCH_CHG, m: 1 }, { n: r.STAMP, m: 1 }, { n: r.SER_TAX, m: 1 }, { n: r.NET_AMT, m: 1 }]),
       ['', '', 'TOTAL', { n: data.tot.profit, m: 1 }, { n: data.tot.brokerage, m: 1 }, { n: data.tot.stt, m: 1 }, { n: data.tot.exch, m: 1 }, { n: data.tot.stamp, m: 1 }, { n: data.tot.serv, m: 1 }, { n: data.tot.net, m: 1 }])}
@@ -1191,6 +1197,7 @@ export function OptionPosting({ ctx }: { ctx: Ctx }) {
   const [res, setRes] = useState<any>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
+  const [nopPos, setNopPos] = useState<any>(null);
   useEffect(() => { if (excn.length && !ex) setEx(excn[0].EXCN_CODE); }, [excn]);
   async function run() {
     setMsg(null); setBusy(true);
@@ -1439,4 +1446,153 @@ function TwoSided({ leftTitle, leftGroups, leftTotalRaw, rightTitle, rightGroups
       <tr><td style={{ paddingLeft: 10, fontStyle: 'italic' }}>{g.grName} total</td><td className="num" style={{ borderTop: '1px dashed #333' }}>{money(g.total)}</td></tr>
     </>);
   }
+}
+
+/* ---------------- NOP: trades of one position, Edit Item / Del. Item (as in FMT Pro) ---------------- */
+function NopTrades({ ctx, excn, upto, pos, onClose, onChanged }: { ctx: Ctx; excn: string; upto: string; pos: any; onClose: () => void; onChanged: () => void }) {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [edit, setEdit] = useState<{ id: number; qty: string; rate: string } | null>(null);
+  const [ask, setAsk] = useState<any>(null);
+  const [note, setNote] = useState<{ t: string; bad?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.nopTrades({ co: ctx.co, yr: ctx.yr, excn, pt: pos.PT_CODE, cmd: pos.CMD_CODE || '', cont: pos.CONT_NO, upto })
+    .then(setRows).catch((e: any) => setNote({ t: e.message, bad: true }));
+  useEffect(() => { load(); }, []);
+  // Esc closes the delete question / edit / this box first, not the report behind it
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); ask ? setAsk(null) : edit ? setEdit(null) : onClose(); } };
+    window.addEventListener('keydown', h, true); return () => window.removeEventListener('keydown', h, true);
+  }, [ask, edit, onClose]);
+  const done = async (t: string) => { setNote({ t }); setEdit(null); await load(); onChanged(); };
+  async function save() {
+    if (!edit) return;
+    setBusy(true);
+    try { await api.nopEdit(edit.id, +edit.qty, +edit.rate); await done('Trade updated'); } catch (e: any) { setNote({ t: e.message, bad: true }); }
+    setBusy(false);
+  }
+  async function del(r: any) {
+    setAsk(null); setBusy(true);
+    try { await api.nopDel(r.ID); await done('Trade deleted'); } catch (e: any) { setNote({ t: e.message, bad: true }); }
+    setBusy(false);
+  }
+  const net = (rows || []).reduce((a, r) => a + (r.BUY_SELL === 'B' ? r.SL_QTY : -r.SL_QTY), 0);
+  const side = (r: any) => r.SLIP_TYPE === 'C' ? 'Cut' : r.SLIP_TYPE === 'K' ? 'Opening' : r.SLIP_TYPE === 'D' ? 'Delivery' : r.BUY_SELL === 'B' ? 'Buy' : 'Sell';
+  return (
+    <Dialog title={`Position — ${pos.PT_CODE} ${pos.MEM_NAME || ''} · ${pos.CMD_CODE || ''} ${pos.CONT_NO}`} onClose={onClose} width={760}
+      foot={<><span className="muted" style={{ marginRight: 'auto' }}>Net: <b className={cls(net)}>{net}</b> lots · {rows?.length ?? 0} trade(s)</span><button onClick={onClose}>Close</button></>}>
+      {note && <div className={note.bad ? 'err' : 'ok'} style={{ marginBottom: 6 }}>{note.t}</div>}
+      <div className="gwrap" style={{ maxHeight: '55vh' }}>
+        <table className="grid">
+          <thead><tr><th>Date</th><th>Book</th><th>Sr</th><th>B/S</th><th className="num">Qty</th><th className="num">Rate</th><th>Against</th><th>Trade No</th><th></th></tr></thead>
+          <tbody>
+            {rows === null && <tr className="empty"><td colSpan={9}>Loading…</td></tr>}
+            {rows?.length === 0 && <tr className="empty"><td colSpan={9}>No open trades left in this position</td></tr>}
+            {rows?.map(r => {
+              const ed = edit?.id === r.ID;
+              return <tr key={r.ID}>
+                <td>{ddmmyyyy(String(r.SLIP_DT).slice(0, 10))}</td><td>{r.DB_CODE}</td><td>{r.SR_NO > 5000 ? r.SR_NO - 5000 : r.SR_NO}</td>
+                <td className={r.BUY_SELL === 'B' ? 'pos' : 'neg'}>{side(r)}</td>
+                <td className="num">{ed ? <input className="num" style={{ width: 70 }} autoFocus value={edit!.qty} onChange={e => setEdit({ ...edit!, qty: e.target.value })} onKeyDown={e => e.key === 'Enter' && save()} /> : r.SL_QTY}</td>
+                <td className="num">{ed ? <input className="num" style={{ width: 90 }} value={edit!.rate} onChange={e => setEdit({ ...edit!, rate: e.target.value })} onKeyDown={e => e.key === 'Enter' && save()} /> : money(r.SL_RATE)}</td>
+                <td>{r.MEM_NO ? `${r.MEM_NO} ${r.otherName || ''}` : ''}</td><td>{r.TRADE_NO || ''}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{ed
+                  ? <><button className="primary" disabled={busy} onClick={save}>Save</button> <button onClick={() => setEdit(null)}>Cancel</button></>
+                  : <><button disabled={busy} onClick={() => setEdit({ id: r.ID, qty: String(r.SL_QTY), rate: String(r.SL_RATE) })}>Edit</button> <button className="danger" disabled={busy} onClick={() => setAsk(r)}>Delete</button></>}</td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>Edit or delete changes the whole trade line in its day book — both the seller and the buyer side — and brokerage is worked out again.</p>
+      {ask && <MsgBox title="Delete Item" text={`Are you Sure to Delete ? ${side(ask)} ${ask.SL_QTY} @ ${money(ask.SL_RATE)} on ${ddmmyyyy(String(ask.SLIP_DT).slice(0, 10))}${ask.MEM_NO ? ' (against ' + ask.MEM_NO + ')' : ''}`}
+        btns={[{ t: '&Yes', on: () => del(ask) }, { t: '&No', on: () => setAsk(null), def: true }]} />}
+    </Dialog>
+  );
+}
+
+/* ---------------- Users & Devices: who uses Sodabook, on how many devices; approve new accounts ---------------- */
+export function UsersDevices({ ctx }: { ctx: Ctx }) {
+  const { close } = useWin();
+  const [users, setUsers] = useState<any[] | null>(null);
+  const [devs, setDevs] = useState<any[]>([]);
+  const [admin, setAdmin] = useState(true);
+  const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const [ask, setAsk] = useState<{ text: string; on: () => void } | null>(null);
+  async function load() {
+    try { setDevs(await api.devices()); } catch (e: any) { setMsg({ t: e.message, bad: true }); }
+    try { setUsers(await api.users()); setAdmin(true); } catch { setUsers([]); setAdmin(false); }
+  }
+  useEffect(() => { load(); }, []);
+  const act = async (f: () => Promise<any>, t: string) => { try { await f(); setMsg({ t }); await load(); } catch (e: any) { setMsg({ t: e.message, bad: true }); } };
+  const when = (s: string) => { if (!s) return '—'; const d = new Date(s.replace(' ', 'T') + 'Z'); return isNaN(+d) ? s : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  const ago = (s: string) => { if (!s) return Infinity; return (Date.now() - +new Date(s.replace(' ', 'T') + 'Z')) / 60000; };
+  const live = devs.filter(d => d.REVOKED !== 'Y');
+  const online = live.filter(d => ago(d.LAST_SEEN) < 15).length;
+  const today = live.filter(d => ago(d.LAST_SEEN) < 24 * 60).length;
+  const pending = (users || []).filter(u => u.STATUS === 'P');
+  const st = (s: string) => (s === 'A' ? 'Active' : s === 'P' ? 'Waiting approval' : 'Disabled');
+  const kindIcon = (p: string) => (p === 'desktop' ? 'monitor' : 'phone');
+  return (
+    <Win title="Users & Devices" size="wide">
+      <div className="ud-tiles">
+        <div className="ud-tile"><b>{live.length}</b><span>Devices signed in</span></div>
+        <div className="ud-tile"><b className="pos">{online}</b><span>Active now (15 min)</span></div>
+        <div className="ud-tile"><b>{today}</b><span>Used in last 24 h</span></div>
+        {admin && <div className="ud-tile"><b>{(users || []).filter(u => u.STATUS === 'A').length}</b><span>Active users</span></div>}
+        {admin && <div className={'ud-tile' + (pending.length ? ' warn' : '')}><b>{pending.length}</b><span>New accounts waiting</span></div>}
+      </div>
+      {msg && <div className={msg.bad ? 'err' : 'ok'} style={{ margin: '0 0 8px' }}>{msg.t}</div>}
+
+      {admin && <Panel cap="Users">
+        <div className="gwrap" style={{ maxHeight: '34vh' }}>
+          <table className="grid">
+            <thead><tr><th>User Id</th><th>Name</th><th>Firm</th><th>Mobile / E-mail</th><th>Level</th><th>Status</th><th className="num">Devices</th><th>Last seen</th><th>Created</th><th></th></tr></thead>
+            <tbody>
+              {users === null && <tr className="empty"><td colSpan={10}>Loading…</td></tr>}
+              {users?.map(u => <tr key={u.US_CODE}>
+                <td><b>{u.US_CODE}</b></td><td>{u.US_NAME}</td><td>{u.FIRM_NAME || ''}</td><td>{[u.MOBILE, u.EMAIL].filter(Boolean).join(' · ')}</td>
+                <td>{String(u.US_LEVEL) === '9' ? 'Admin (9)' : u.US_LEVEL}</td>
+                <td className={u.STATUS === 'A' ? 'pos' : u.STATUS === 'P' ? 'warn' : 'neg'}>{st(u.STATUS)}</td>
+                <td className="num">{u.devices}</td><td>{when(u.lastSeen)}</td><td>{u.CREATED_AT ? when(u.CREATED_AT) : ''}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{u.US_CODE !== ctx.user && <>
+                  {u.STATUS !== 'A' && <button className="primary" onClick={() => act(() => api.setUser({ US_CODE: u.US_CODE, STATUS: 'A' }), `${u.US_CODE} can log in now`)}>{u.STATUS === 'P' ? 'Approve' : 'Enable'}</button>}
+                  {u.STATUS === 'A' && <button className="danger" onClick={() => setAsk({ text: `Disable user ${u.US_CODE}? They cannot log in until enabled again.`, on: () => act(() => api.setUser({ US_CODE: u.US_CODE, STATUS: 'D' }), `${u.US_CODE} disabled`) })}>Disable</button>}
+                  {u.STATUS === 'P' && <> <button className="danger" onClick={() => act(() => api.setUser({ US_CODE: u.US_CODE, STATUS: 'D' }), `${u.US_CODE} rejected`)}>Reject</button></>}
+                  {u.STATUS === 'A' && <> <button title="Administrator level 9 can manage users and companies" onClick={() => act(() => api.setUser({ US_CODE: u.US_CODE, US_LEVEL: String(u.US_LEVEL) === '9' ? '1' : '9' }), 'Level changed')}>{String(u.US_LEVEL) === '9' ? 'Make user' : 'Make admin'}</button></>}
+                </>}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </Panel>}
+
+      <Panel cap={admin ? 'Devices (all users)' : 'Your devices'}>
+        <div className="gwrap" style={{ maxHeight: '38vh' }}>
+          <table className="grid">
+            <thead><tr><th>Device</th>{admin && <th>User</th>}<th>Type</th><th>IP</th><th>First login</th><th>Last seen</th><th className="num">Logins</th><th>State</th><th></th></tr></thead>
+            <tbody>
+              {!devs.length && <tr className="empty"><td colSpan={9}>No devices yet — each login from now on is listed here.</td></tr>}
+              {devs.map(d => {
+                const on = d.REVOKED !== 'Y' && ago(d.LAST_SEEN) < 15;
+                return <tr key={d.DEVICE_ID + d.US_CODE}>
+                  <td><Icon name={kindIcon(d.PLATFORM)} size={14} /> {d.DEVICE_NAME || 'Unknown'}{d.current && <b className="pos"> (this device)</b>}</td>
+                  {admin && <td>{d.US_CODE}{d.US_NAME && d.US_NAME !== d.US_CODE ? ' · ' + d.US_NAME : ''}</td>}
+                  <td>{d.PLATFORM === 'app' ? 'Android app' : d.PLATFORM === 'mobile' ? 'Phone browser' : 'Computer'}</td>
+                  <td>{d.IP_ADDR || ''}</td><td>{when(d.FIRST_SEEN)}</td><td>{when(d.LAST_SEEN)}</td><td className="num">{d.LOGINS}</td>
+                  <td className={d.REVOKED === 'Y' ? 'neg' : on ? 'pos' : ''}>{d.REVOKED === 'Y' ? 'Signed out' : on ? 'Online' : 'Signed in'}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {d.REVOKED !== 'Y' && !d.current && <button className="danger" onClick={() => setAsk({ text: `Sign out ${d.DEVICE_NAME || 'this device'} (${d.US_CODE})? It must log in again to use Sodabook.`, on: () => act(() => api.delDevice(d.DEVICE_ID + '|' + d.US_CODE), 'Device signed out') })}>Sign out</button>}
+                    {d.REVOKED === 'Y' && <button onClick={() => act(() => api.delDevice(d.DEVICE_ID + '|' + d.US_CODE, true), 'Removed from list')}>Remove</button>}
+                  </td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <BtnBar note={<span className="muted">New users sign up from the login screen (“Create new account”) and wait here for approval.</span>}
+        btns={[{ t: '&Refresh', on: load }, { t: 'E&xit', on: close }]} />
+      {ask && <MsgBox title="Confirm" text={ask.text} btns={[{ t: '&Yes', on: () => { const f = ask.on; setAsk(null); f(); } }, { t: '&No', on: () => setAsk(null), def: true }]} />}
+    </Win>
+  );
 }

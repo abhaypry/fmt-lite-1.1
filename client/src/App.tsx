@@ -47,7 +47,13 @@ function SplashSide({ children }: { children?: any }) {
   );
 }
 function Login({ onDone }: { onDone: (u: any, remember: boolean) => void }) {
-  const [u, setU] = useState('Administrator');
+  const [signup, setSignup] = useState(false);
+  const [done, setDone] = useState('');
+  if (signup) return <Signup onCancel={() => setSignup(false)} onDone={code => { setDone(code); setSignup(false); }} />;
+  return <LoginForm onDone={onDone} onSignup={() => { setDone(''); setSignup(true); }} created={done} />;
+}
+function LoginForm({ onDone, onSignup, created }: { onDone: (u: any, remember: boolean) => void; onSignup: () => void; created: string }) {
+  const [u, setU] = useState(created || 'Administrator');
   const [p, setP] = useState('');
   const [remember, setRemember] = useState(() => localStorage.getItem('fmt_remember') !== 'N');
   const [err, setErr] = useState('');
@@ -69,8 +75,10 @@ function Login({ onDone }: { onDone: (u: any, remember: boolean) => void }) {
               <label>Password</label><input type="password" value={p} onChange={e => setP(e.target.value)} />
               <span /><label className="remember"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember me on this device</label>
             </div>
+            {created && !err && <div className="ok" style={{ marginLeft: 132 }}>Account <b>{created}</b> created. You can log in once the administrator approves it.</div>}
             {err && <div className="err" style={{ marginLeft: 132 }}>{err}</div>}
-            <div className="right" style={{ marginTop: 18 }}>
+            <div className="right" style={{ marginTop: 18, gap: 8 }}>
+              <button type="button" onClick={onSignup}>Create new account</button>
               <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'OK'}</button>
             </div>
             {import.meta.env.DEV && <div className="muted" style={{ fontSize: 11, marginTop: 18 }}>Local dev login: user <b>Administrator</b>, password <b>admin</b></div>}
@@ -81,6 +89,49 @@ function Login({ onDone }: { onDone: (u: any, remember: boolean) => void }) {
     </div>
   );
 }
+/* ---------------- New account (sign-up) ---------------- */
+function Signup({ onCancel, onDone }: { onCancel: () => void; onDone: (code: string) => void }) {
+  const [f, setF] = useState({ name: '', firm: '', mobile: '', email: '', user: '', pass: '', pass2: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: any) => setF({ ...f, [k]: e.target.value });
+  async function go(e: any) {
+    e.preventDefault(); setErr('');
+    if (f.pass !== f.pass2) { setErr('The two passwords do not match'); return; }
+    setBusy(true);
+    try { const r = await api.signup({ name: f.name, firm: f.firm, mobile: f.mobile, email: f.email, user: f.user, pass: f.pass }); onDone(r.US_CODE); }
+    catch (ex: any) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="splash">
+      <div className="splash-card">
+        <div className="splash-head"><h1>Broker Back Office</h1></div>
+        <div className="splash-body">
+          <SplashSide />
+          <form className="splash-main" onSubmit={go}>
+            <div className="dlg-title"><Icon name="user" size={16} /> Create New Account</div>
+            <div className="kv">
+              <label>Your Name *</label><input value={f.name} onChange={set('name')} autoFocus required />
+              <label>Firm / Company</label><input value={f.firm} onChange={set('firm')} />
+              <label>Mobile</label><input type="tel" inputMode="tel" value={f.mobile} onChange={set('mobile')} />
+              <label>E-mail</label><input type="email" value={f.email} onChange={set('email')} />
+              <label>User Id *</label><input value={f.user} onChange={set('user')} autoCapitalize="none" autoComplete="username" required placeholder="3–20 letters / digits" />
+              <label>Password *</label><input type="password" value={f.pass} onChange={set('pass')} autoComplete="new-password" required placeholder="at least 6 characters" />
+              <label>Confirm Password *</label><input type="password" value={f.pass2} onChange={set('pass2')} autoComplete="new-password" required />
+            </div>
+            {err && <div className="err" style={{ marginLeft: 132 }}>{err}</div>}
+            <div className="muted" style={{ fontSize: 11.5, marginTop: 10 }}>The administrator approves new accounts before they can log in (Utility → Security Maintenance → Users &amp; Devices).</div>
+            <div className="right" style={{ marginTop: 14, gap: 8 }}>
+              <button type="button" onClick={onCancel}>Back to Login</button>
+              <button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create Account'}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** "Get the Android app" strip under the login form. Hidden inside the Android app itself. */
 function AppCard() {
   const [ver, setVer] = useState('');

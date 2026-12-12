@@ -89,11 +89,11 @@ function useTicks() {
 }
 
 /** One watch-list line: name + tag / sub-line on the left, price ▲▼ / change on the right. */
-function Row({ name, tag, tagCls, sub, price, chg, pct, flash, onClick, edit }:
-  { name: string; tag?: string; tagCls?: string; sub: any; price: string; chg: number | null; pct: number | null; flash?: string; onClick?: () => void; edit?: any }) {
+function Row({ name, tag, tagCls, sub, price, chg, pct, flash, onClick, edit, dragKey, dragging }:
+  { name: any; tag?: string; tagCls?: string; sub: any; price: string; chg: number | null; pct: number | null; flash?: string; onClick?: () => void; edit?: any; dragKey?: string; dragging?: boolean }) {
   const t = tone(chg ?? 0);
   return (
-    <div className={'wq-row' + (onClick ? ' tap' : '')} onClick={onClick}>
+    <div className={'wq-row' + (onClick ? ' tap' : '') + (dragging ? ' drag' : '')} onClick={onClick} data-wq={dragKey}>
       <div className="wq-l">
         <div className="wq-n">{name}{tag && <span className={'wq-tag ' + (tagCls || '')}>{tag}</span>}</div>
         <div className="wq-s">{sub}</div>
@@ -117,6 +117,11 @@ export function WatchList() {
   const [at, setAt] = useState<Date | null>(null);
   const [q, setQ] = useState('');
   const [flash, track] = useTicks();
+  // own names for symbols (Edit → tap the name), kept per device like the list
+  const [names, setNames] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem(KEY + '_names') || '{}') || {}; } catch { return {}; } });
+  useEffect(() => { localStorage.setItem(KEY + '_names', JSON.stringify(names)); }, [names]);
+  const rename = (t: string, v: string) => setNames(n => { const m = { ...n }; if (v.trim()) m[t] = v; else delete m[t]; return m; });
+  const [drag, setDrag] = useState<string | null>(null);
 
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(list)); }, [list]);
   useEffect(() => { localStorage.setItem(KEY + '_tab', tab); localStorage.setItem(KEY + '_mode', mode); }, [tab, mode]);
@@ -145,11 +150,32 @@ export function WatchList() {
 
   const add = (t: string) => setList(l => (l.includes(t) ? l : [...l, t]));
   const remove = (t: string) => setList(l => l.filter(x => x !== t));
+  // move among the lines on screen (a tab shows one exchange: the next line there may be far away in the whole list)
   const move = (t: string, d: -1 | 1) => setList(l => {
-    const i = l.indexOf(t), j = i + d;
-    if (i < 0 || j < 0 || j >= l.length) return l;
-    const n = [...l]; [n[i], n[j]] = [n[j], n[i]]; return n;
+    const shown = l.filter(x => tab === 'ALL' || x.startsWith(tab + ':'));
+    const k = shown.indexOf(t), u = shown[k + d];
+    if (k < 0 || !u) return l;
+    const n = [...l], i = n.indexOf(t), j = n.indexOf(u);
+    [n[i], n[j]] = [n[j], n[i]]; return n;
   });
+  // drag the ≡ handle (mouse or finger): the line follows the pointer
+  const dragTo = (t: string, over: string) => setList(l => {
+    if (t === over) return l;
+    const n = l.filter(x => x !== t), j = n.indexOf(over);
+    if (j < 0) return l;
+    n.splice(l.indexOf(over) > l.indexOf(t) ? j + 1 : j, 0, t); return n;
+  });
+  const startDrag = (t: string) => (e: React.PointerEvent) => {
+    e.preventDefault();
+    setDrag(t);
+    const mv = (ev: PointerEvent) => {
+      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('[data-wq]') as HTMLElement | null;
+      const over = el?.dataset.wq;
+      if (over) dragTo(t, over);
+    };
+    const up = () => { setDrag(null); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  };
   const addAll = async (ex: Exch) => {
     setBusy(true);
     try { const all = await allContracts(ex); setList(l => [...l, ...all.filter(t => !l.includes(t))]); setTab(ex); setMode('list'); }
@@ -211,10 +237,14 @@ export function WatchList() {
               {rows.map(t => {
                 const x = quotes[t], [ex, sym] = t.split(':');
                 return (
-                  <Row key={t} name={short(x?.name || sym)} tag={ex + (x?.delayed ? ' · 15m' : '')} tagCls={ex.toLowerCase()}
-                    sub={x?.desc || (at ? 'no data' : '…')} price={x ? fmt(x.ltp, x.dec) : '—'} chg={x?.chg ?? null} pct={x?.pct ?? null}
+                  <Row key={t} dragKey={t} dragging={drag === t}
+                    name={edit ? <input className="wq-name" value={names[t] ?? short(x?.name || sym)} title="Rename"
+                      onChange={e => rename(t, e.target.value)} onBlur={e => { if (!e.target.value.trim()) rename(t, ''); }} />
+                      : names[t] || short(x?.name || sym)} tag={ex + (x?.delayed ? ' · 15m' : '')} tagCls={ex.toLowerCase()}
+                    sub={names[t] ? short(x?.name || sym) + (x?.desc ? ' · ' + x.desc : '') : x?.desc || (at ? 'no data' : '…')} price={x ? fmt(x.ltp, x.dec) : '—'} chg={x?.chg ?? null} pct={x?.pct ?? null}
                     flash={flash[t]}
                     edit={edit && <div className="wq-edit">
+                      <span className="wq-grip" title="Drag to move" onPointerDown={startDrag(t)}>≡</span>
                       <button type="button" title="Move up" onClick={() => move(t, -1)}>▲</button>
                       <button type="button" title="Move down" onClick={() => move(t, 1)}>▼</button>
                       <button type="button" className="danger" title="Remove" onClick={() => remove(t)}>×</button>
@@ -225,7 +255,7 @@ export function WatchList() {
             </div>
             <div className="wq-note">
               <span>NSE 15 min delayed · MCX / NCDEX near real time · Source: TradingView, for reference only</span>
-              {edit && <button type="button" onClick={() => { if (confirm('Reset the watch list to the default symbols?')) setList(DEFAULT); }}>Reset list</button>}
+              {edit && <button type="button" onClick={() => { if (confirm('Reset the watch list to the default symbols?')) { setList(DEFAULT); setNames({}); } }}>Reset list</button>}
             </div>
           </>}
         </>}

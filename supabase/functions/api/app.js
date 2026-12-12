@@ -43,8 +43,8 @@ const SECRET = env('FMT_SECRET') || env('SUPABASE_SERVICE_ROLE_KEY') || 'fmt-loc
 const TTL = 12 * 3600 * 1000, TTL_REMEMBER = 30 * 24 * 3600 * 1000;
 const b64u = (s) => Buffer.from(s).toString('base64url');
 const mac = (s) => createHmac('sha256', SECRET).update(s).digest('base64url');
-function sign(user, remember) {
-  const body = b64u(JSON.stringify({ u: user.US_CODE, exp: Date.now() + (remember ? TTL_REMEMBER : TTL) }));
+function sign(user, remember, device) {
+  const body = b64u(JSON.stringify({ u: user.US_CODE, d: device || undefined, exp: Date.now() + (remember ? TTL_REMEMBER : TTL) }));
   return `${body}.${mac(body)}`;
 }
 function verify(token) {
@@ -55,14 +55,29 @@ function verify(token) {
   try { const p = JSON.parse(Buffer.from(body, 'base64url').toString()); return p.exp > Date.now() ? p : null; }
   catch { return null; }
 }
-const OPEN = new Set(['/api/login', '/api/health']);
-app.use((req, res, next) => {
+const OPEN = new Set(['/api/login', '/api/health', '/api/signup']);
+// devices: a device an administrator signed out gets 401; last-seen is written at most once a minute
+const devSeen = new Map();   // user|device -> { at, revoked }
+async function deviceOk(u, d, req) {
+  const k = u + '|' + d, c = devSeen.get(k);
+  if (c && Date.now() - c.at < 60000) return !c.revoked;
+  const r = await get(`SELECT REVOKED FROM USER_DEVC WHERE DEVICE_ID=? AND US_CODE=?`, d, u);
+  const revoked = !r || r.REVOKED === 'Y';
+  devSeen.set(k, { at: Date.now(), revoked });
+  if (!revoked) await run(`UPDATE USER_DEVC SET LAST_SEEN=?, IP_ADDR=COALESCE(?, IP_ADDR) WHERE DEVICE_ID=? AND US_CODE=?`, nowStamp(), clientIp(req), d, u);
+  return !revoked;
+}
+const nowStamp = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || '').split(',')[0].trim() || null;
+app.use((req, res, next) => Promise.resolve((async () => {
   if (!req.path.startsWith('/api/') || OPEN.has(req.path) || req.method === 'OPTIONS') return next();
   const p = verify(req.headers['x-fmt-token'] || req.query.token);
   if (!p) return err(res, 'Session expired — please log in again', 401);
+  if (p.d && !(await deviceOk(p.u, p.d, req))) return err(res, 'This device was signed out by the administrator — please log in again', 401);
   req.userCode = p.u;
+  req.deviceId = p.d;
   next();
-});
+})()).catch((e) => err(res, e.message || String(e), 500)));
 
 app.get('/api/health', (_req, res) => ok(res, { up: true }));
 
@@ -71,11 +86,79 @@ app.get('/api/market/ncdex', h(async (_req, res) => ok(res, await ncdexQuotes())
 
 // ---------- auth (USER_MAST) ----------
 app.post('/api/login', h(async (req, res) => {
-  const { user, pass, remember } = req.body || {};
+  const { user, pass, remember, device } = req.body || {};
   const u = await get(`SELECT * FROM USER_MAST WHERE US_CODE=? OR US_NAME=?`, user, user);
   if (!u || u.PASS_WORD !== pass) return err(res, 'Invalid user id or password', 401);
+  if (u.STATUS === 'P') return err(res, 'Your account is waiting for the administrator to approve it', 403);
   if (u.STATUS !== 'A') return err(res, 'User is disabled', 403);
-  ok(res, { US_CODE: u.US_CODE, US_NAME: u.US_NAME, US_LEVEL: u.US_LEVEL, US_GROUP: u.US_GROUP, token: sign(u, !!remember) });
+  // remember the device this login came from (Utility → Users & Devices)
+  const d = device && /^[\w-]{8,64}$/.test(String(device.id || '')) ? String(device.id) : null;
+  if (d) {
+    const now = nowStamp(), ua = String(req.headers['user-agent'] || '').slice(0, 300);
+    await run(`INSERT INTO USER_DEVC (DEVICE_ID,US_CODE,DEVICE_NAME,PLATFORM,USER_AGENT,IP_ADDR,FIRST_SEEN,LAST_SEEN,LOGINS,REVOKED)
+      VALUES (?,?,?,?,?,?,?,?,1,'N')
+      ON CONFLICT (DEVICE_ID, US_CODE) DO UPDATE SET DEVICE_NAME=EXCLUDED.DEVICE_NAME, PLATFORM=EXCLUDED.PLATFORM, USER_AGENT=EXCLUDED.USER_AGENT,
+        IP_ADDR=EXCLUDED.IP_ADDR, LAST_SEEN=EXCLUDED.LAST_SEEN, LOGINS=USER_DEVC.LOGINS+1, REVOKED='N'`,
+      d, u.US_CODE, String(device.name || '').slice(0, 80), String(device.platform || '').slice(0, 40), ua, clientIp(req), now, now);
+    devSeen.delete(u.US_CODE + '|' + d);
+  }
+  ok(res, { US_CODE: u.US_CODE, US_NAME: u.US_NAME, US_LEVEL: u.US_LEVEL, US_GROUP: u.US_GROUP, token: sign(u, !!remember, d) });
+}));
+
+// ---------- new account (sign-up): waits for an administrator to approve it ----------
+const signTries = new Map();   // ip -> [times], at most 5 sign-ups an hour from one address
+app.post('/api/signup', h(async (req, res) => {
+  const b = req.body || {};
+  const code = String(b.user || '').trim(), name = String(b.name || '').trim(), pass = String(b.pass || '');
+  if (!/^[A-Za-z0-9_.-]{3,20}$/.test(code)) return err(res, 'User id: 3–20 letters / digits (no spaces)');
+  if (!name) return err(res, 'Your name is required');
+  if (pass.length < 6) return err(res, 'Password must be at least 6 characters');
+  if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) return err(res, 'E-mail address is not valid');
+  if (b.mobile && !/^[0-9+ -]{7,15}$/.test(b.mobile)) return err(res, 'Mobile number is not valid');
+  const ip = clientIp(req) || '-', t = (signTries.get(ip) || []).filter((x) => Date.now() - x < 3600000);
+  if (t.length >= 5) return err(res, 'Too many sign-ups from this network — try again later', 429);
+  signTries.set(ip, [...t, Date.now()]);
+  if (await get(`SELECT 1 x FROM USER_MAST WHERE LOWER(US_CODE)=LOWER(?) OR LOWER(US_NAME)=LOWER(?)`, code, code)) return err(res, 'This user id is already taken');
+  await run(`INSERT INTO USER_MAST (US_CODE,US_NAME,PASS_WORD,US_LEVEL,US_GROUP,STATUS,EMAIL,MOBILE,FIRM_NAME,CREATED_AT)
+    VALUES (?,?,?,'1','USER','P',?,?,?,?)`, code, name, pass, b.email || null, b.mobile || null, String(b.firm || '').slice(0, 80) || null, nowStamp());
+  ok(res, { US_CODE: code, status: 'P' });
+}));
+
+// ---------- users & devices (administrator) ----------
+const isAdmin = async (req) => { const me = await get(`SELECT US_LEVEL FROM USER_MAST WHERE US_CODE=?`, req.userCode); return !!me && String(me.US_LEVEL) === '9'; };
+app.get('/api/users', h(async (req, res) => {
+  if (!(await isAdmin(req))) return err(res, 'Only an administrator can see users', 403);
+  ok(res, await all(`SELECT u.US_CODE, u.US_NAME, u.US_LEVEL, u.US_GROUP, u.STATUS, u.EMAIL, u.MOBILE, u.FIRM_NAME, u.CREATED_AT,
+      (SELECT COUNT(*) FROM USER_DEVC d WHERE d.US_CODE=u.US_CODE AND d.REVOKED<>'Y') "devices",
+      (SELECT MAX(LAST_SEEN) FROM USER_DEVC d WHERE d.US_CODE=u.US_CODE) "lastSeen"
+    FROM USER_MAST u ORDER BY (u.STATUS='P') DESC, u.US_CODE`));
+}));
+app.post('/api/users', h(async (req, res) => {
+  if (!(await isAdmin(req))) return err(res, 'Only an administrator can change users', 403);
+  const { US_CODE, STATUS, US_LEVEL } = req.body || {};
+  if (!US_CODE) return err(res, 'User id is required');
+  if (US_CODE === req.userCode && (STATUS && STATUS !== 'A' || US_LEVEL && String(US_LEVEL) !== '9')) return err(res, 'You cannot disable yourself or remove your own administrator level');
+  if (STATUS && !['A', 'D', 'P'].includes(STATUS)) return err(res, 'Status must be A, D or P');
+  if (US_LEVEL && !/^[1-9]$/.test(String(US_LEVEL))) return err(res, 'Level must be 1–9');
+  await run(`UPDATE USER_MAST SET STATUS=COALESCE(?, STATUS), US_LEVEL=COALESCE(?, US_LEVEL) WHERE US_CODE=?`, STATUS || null, US_LEVEL ? String(US_LEVEL) : null, US_CODE);
+  ok(res, {});
+}));
+app.get('/api/devices', h(async (req, res) => {
+  const admin = await isAdmin(req);
+  const rows = await all(`SELECT d.*, u.US_NAME FROM USER_DEVC d LEFT JOIN USER_MAST u ON u.US_CODE=d.US_CODE
+    ${admin ? '' : 'WHERE d.US_CODE=?'} ORDER BY d.LAST_SEEN DESC`, ...(admin ? [] : [req.userCode]));
+  ok(res, rows.map((r) => ({ ...r, current: r.DEVICE_ID === req.deviceId && r.US_CODE === req.userCode })));
+}));
+// sign a device out (its token stops working); ?forget=1 also removes it from the list
+app.delete('/api/devices/:id', h(async (req, res) => {
+  const [id, user] = String(req.params.id).split('|');
+  const admin = await isAdmin(req);
+  const owner = user || req.userCode;
+  if (!admin && owner !== req.userCode) return err(res, 'Only an administrator can sign out another user\'s device', 403);
+  if (req.query.forget) await run(`DELETE FROM USER_DEVC WHERE DEVICE_ID=? AND US_CODE=?`, id, owner);
+  else await run(`UPDATE USER_DEVC SET REVOKED='Y' WHERE DEVICE_ID=? AND US_CODE=?`, id, owner);
+  devSeen.delete(owner + '|' + id);
+  ok(res, {});
 }));
 
 // ---------- company / year context ----------
@@ -286,6 +369,14 @@ app.get('/api/trades', h(async (req, res) => {
 app.get('/api/slipday', h(async (req, res) => ok(res, await T.loadDay(req.query))));
 app.post('/api/slipday', h(async (req, res) => ok(res, await T.saveDay({ ...(req.body || {}), user: req.userCode }))));
 app.delete('/api/slipday', h(async (req, res) => ok(res, await T.deleteDay(req.query))));
+// Net Open Position: the trades of one position, Edit Item / Del. Item
+app.get('/api/nop/trades', h(async (req, res) => ok(res, await T.positionTrades(req.query))));
+app.post('/api/nop/trade/:id', h(async (req, res) => {
+  try { ok(res, await T.editTradeLine({ id: req.params.id, ...(req.body || {}), user: req.userCode })); } catch (e) { err(res, e.message); }
+}));
+app.delete('/api/nop/trade/:id', h(async (req, res) => {
+  try { ok(res, await T.deleteTradeLine({ id: req.params.id, user: req.userCode })); } catch (e) { err(res, e.message); }
+}));
 app.get('/api/brokclients', h(async (req, res) => ok(res, await T.clientsWithBrokerage(req.query.co, req.query.excn))));
 
 // ---------- option / limit transactions (OPTN_DATA) ------------------------

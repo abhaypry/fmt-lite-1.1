@@ -14,6 +14,17 @@ export const session = {
 };
 export const token = (): string => session.get('fmt_user')?.token || '';
 
+/** This browser / phone: a random id kept in localStorage, and a readable name (Users & Devices page). */
+export function thisDevice() {
+  let id = localStorage.getItem('fmt_device');
+  if (!id) { id = (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/[^\w-]/g, ''); localStorage.setItem('fmt_device', id); }
+  const ua = navigator.userAgent;
+  const os = /Android/.test(ua) ? 'Android' + ((ua.match(/;\s*([^;)]+?)\s+Build\//) || [])[1] ? ' · ' + ua.match(/;\s*([^;)]+?)\s+Build\//)![1] : '')
+    : /iPhone|iPad/.test(ua) ? (/iPad/.test(ua) ? 'iPad' : 'iPhone') : /Windows/.test(ua) ? 'Windows PC' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux PC' : 'Device';
+  const app = (window as any).FMTAndroid ? 'Sodabook app' : /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  return { id, name: `${os} — ${app}`, platform: (window as any).FMTAndroid ? 'app' : /Android|iPhone|iPad/.test(ua) ? 'mobile' : 'desktop' };
+}
+
 async function req(method: string, url: string, body?: any) {
   const headers: Record<string, string> = {};
   const t = token();
@@ -36,7 +47,7 @@ export const api = {
   post: (u: string, b: any) => req('POST', u, b),
   del: (u: string) => req('DELETE', u),
 
-  login: (user: string, pass: string, remember = false) => req('POST', '/api/login', { user, pass, remember }),
+  login: (user: string, pass: string, remember = false) => req('POST', '/api/login', { user, pass, remember, device: thisDevice() }),
   companies: () => req('GET', '/api/companies'),
   createCompany: (b: any) => req('POST', '/api/companies', b),
   createYear: (b: any) => req('POST', '/api/years', b),
@@ -89,6 +100,15 @@ export const api = {
   rollback: (b: any) => req('POST', '/api/settlement/rollback', b),
 
   nop: (q: Record<string, string>) => req('GET', '/api/report/nop?' + new URLSearchParams(q)),
+  nopTrades: (q: Record<string, string>) => req('GET', '/api/nop/trades?' + new URLSearchParams(q)),
+  nopEdit: (id: number, qty: number, rate: number) => req('POST', `/api/nop/trade/${id}`, { qty, rate }),
+  nopDel: (id: number) => req('DELETE', `/api/nop/trade/${id}`),
+  // accounts + devices
+  signup: (b: any) => req('POST', '/api/signup', b),
+  users: () => req('GET', '/api/users'),
+  setUser: (b: any) => req('POST', '/api/users', b),
+  devices: () => req('GET', '/api/devices'),
+  delDevice: (id: string, forget = false) => req('DELETE', `/api/devices/${encodeURIComponent(id)}${forget ? '?forget=1' : ''}`),
   bill: (q: Record<string, string>) => req('GET', '/api/report/bill?' + new URLSearchParams(q)),
   ledger: (q: Record<string, string>) => req('GET', '/api/report/ledger?' + new URLSearchParams(q)),
   trial: (q: Record<string, string>) => req('GET', '/api/report/trial?' + new URLSearchParams(q)),

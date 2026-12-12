@@ -3,7 +3,7 @@ import { Ctx } from './api';
 import { MasterGrid } from './components/MasterGrid';
 import { ClientMaster } from './components/ClientMaster';
 import { WatchList } from './components/WatchList';
-import { RateRegister, FutureTrans, TrnBase, Options, PositionAction, Margins, Demat, Voucher, Settlement, Reports, Import, Backup, Calc, BankData, OptionPosting, ChangePassword, Utility, Planned } from './pages';
+import { RateRegister, FutureTrans, TrnBase, Options, PositionAction, Margins, Demat, Voucher, Settlement, Reports, Import, Backup, Calc, BankData, OptionPosting, ChangePassword, Utility, Planned, UsersDevices } from './pages';
 
 export function Screen({ view, label, ctx }: { view: string; label: string; ctx: Ctx }) {
   if (view === 'm:MEMB_MAST') return <ClientMaster ctx={ctx} />;
@@ -18,6 +18,7 @@ export function Screen({ view, label, ctx }: { view: string; label: string; ctx:
   if (view.startsWith('voucher:')) return <Voucher ctx={ctx} dbCode={view.split(':')[1]} />;
   if (view === 'settle') return <Settlement ctx={ctx} title={label} />;
   if (view === 'optsettle') return <OptionPosting ctx={ctx} />;
+  if (view === 'users') return <UsersDevices ctx={ctx} />;
   if (view === 'changepw') return <ChangePassword ctx={ctx} />;
   if (view.startsWith('util:')) return <Utility ctx={ctx} action={view.slice(5)} />;
   if (view.startsWith('rptdb:')) return <Reports ctx={ctx} kind="dbook" arg={view.split(':')[1]} label={label} />;

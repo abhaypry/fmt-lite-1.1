@@ -185,3 +185,36 @@ export async function deleteDay({ co, yr, db, excn, date }) {
 export async function clientsWithBrokerage(co, excn) {
   return (await all(`SELECT DISTINCT MEM_CODE FROM COMM_MAST WHERE CO_CODE=? AND EXCN_CODE=?`, co, excn)).map((r) => r.MEM_CODE);
 }
+
+/* ---------- Net Open Position: the trades behind one position, Edit Item / Del. Item ----------
+   A position is client + symbol + contract. Edit and delete go through the day of the trade's
+   day book (load → change the line → save), so the pair line and its brokerage stay right. */
+export async function positionTrades({ co, yr, excn, pt, cmd, cont, upto }) {
+  return all(`SELECT s.ID, s.SLIP_DT, s.DB_CODE, s.SR_NO, s.BUY_SELL, s.SL_QTY, s.SL_RATE, s.MEMB_NO, s.MEM_NO, s.SLIP_TYPE,
+      s.TRADE_NO, s.CMD_CODE, s.CONT_NO, m.MEM_NAME "otherName"
+    FROM SLIP_DATA s LEFT JOIN MEMB_MAST m ON m.CO_CODE=s.CO_CODE AND m.MEM_CODE=s.MEM_NO
+    WHERE s.CO_CODE=? AND s.YR_CODE=? AND s.EXCN_CODE=? AND s.MEMB_NO=? AND s.CONT_NO=? AND (?='' OR s.CMD_CODE=?)
+      AND s.SLIP_DT<=? AND s.MOVED<>'Y'
+    ORDER BY s.SLIP_DT, s.DB_CODE, s.SR_NO`, co, yr, excn, pt, cont, cmd || '', cmd || '', upto || '9999-12-31');
+}
+
+async function withLine(id, user, change) {
+  const r = await get(`SELECT * FROM SLIP_DATA WHERE ID=?`, +id);
+  if (!r) throw new Error('This trade no longer exists — refresh the report');
+  if (r.MOVED === 'Y') throw new Error('This trade is settled; roll back the settlement first');
+  const day = { co: r.CO_CODE, yr: r.YR_CODE, db: r.DB_CODE, excn: r.EXCN_CODE, date: String(r.SLIP_DT).slice(0, 10) };
+  const { lines } = await loadDay(day);
+  const kind = bookKind(r.DB_CODE);
+  const sr = kind.pair && r.SR_NO > 5000 ? r.SR_NO - 5000 : r.SR_NO;
+  const i = lines.findIndex((l) => l.sr === sr);
+  if (i < 0) throw new Error('Trade line not found');
+  const next = change(lines, i);
+  return saveDay({ ...day, lines: next, user });
+}
+
+export const editTradeLine = ({ id, qty, rate, user }) => {
+  if (!(num(qty) > 0)) throw new Error('Quantity Should not be Zero');
+  if (num(rate) == null) throw new Error('Rate is required');
+  return withLine(id, user, (lines, i) => lines.map((l, j) => (j === i ? { ...l, QTY: num(qty), RATE: num(rate) } : l)));
+};
+export const deleteTradeLine = ({ id, user }) => withLine(id, user, (lines, i) => lines.filter((_, j) => j !== i));

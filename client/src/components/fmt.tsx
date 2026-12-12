@@ -393,7 +393,7 @@ export function MsgBox({ title, text, btns, icon = 'q' }: { title: string; text:
 
 /* ---- data grid used by reports & lists ---- */
 export type Cell = string | number | null | undefined | { n: number; m?: 1 };
-export function DataGrid({ cols, rows, tot, height, paper }: { cols: string[]; rows: Cell[][]; tot?: Cell[]; height?: number | string; paper?: boolean }) {
+export function DataGrid({ cols, rows, tot, height, paper, onRow, rowTitle }: { cols: string[]; rows: Cell[][]; tot?: Cell[]; height?: number | string; paper?: boolean; onRow?: (i: number) => void; rowTitle?: string }) {
   const isNumCol = (c: string) => /qty|lot|value|debit|credit|profit|brok|stt|exch|stamp|gst|amt|bal|rate|premium|turnover|interest|shortfall|excess|required|collected|holding|strike|mtm|amount|charges/i.test(c);
   const signed = (j: number) => /profit|net|mtm|bal|differ|short|excess|p\/l/i.test(cols[j] || '');
   const cell = (c: Cell, j: number) => (c && typeof c === 'object')
@@ -403,7 +403,7 @@ export function DataGrid({ cols, rows, tot, height, paper }: { cols: string[]; r
     <table className={paper ? '' : 'grid'}>
       <thead><tr>{cols.map(c => <th key={c} className={isNumCol(c) ? 'num' : ''}>{c}</th>)}</tr></thead>
       <tbody>
-        {rows.map((r, i) => <tr key={i}>{r.map(cell)}</tr>)}
+        {rows.map((r, i) => <tr key={i} className={onRow ? 'pick' : undefined} title={onRow ? rowTitle : undefined} onClick={onRow ? () => onRow(i) : undefined}>{r.map(cell)}</tr>)}
         {tot && <tr className="totrow">{tot.map(cell)}</tr>}
         {!rows.length && <tr className="empty"><td colSpan={cols.length}>No data</td></tr>}
       </tbody>

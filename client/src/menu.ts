@@ -178,6 +178,7 @@ export const MENU: MenuNode[] = [
       { label: 'Recover Data Base', view: 'util:recover' },
     ]},
     { label: 'Security Maintenance', children: [
+      { label: 'Users & Devices', view: 'users' },
       { label: 'User Maintenance', view: 'm:USER_MAST' },
       { label: 'Change Password', view: 'changepw' },
       { label: 'User Right Maintenance', view: 'm:USER_MAST' },

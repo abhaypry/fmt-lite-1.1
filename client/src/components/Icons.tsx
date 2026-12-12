@@ -117,7 +117,7 @@ const MAP: [RegExp, string, Tone][] = [
   [/settlement param/i, 'check', 'slate'],
   // general rules
   [/client type/i, 'tag', 'blue'], [/client ?master|^client$/i, 'user', 'blue'], [/client opening/i, 'coins', 'blue'],
-  [/user right/i, 'shield', 'slate'], [/terminal/i, 'monitor', 'slate'], [/user/i, 'users', 'slate'],
+  [/devices/i, 'phone', 'slate'], [/user right/i, 'shield', 'slate'], [/terminal/i, 'monitor', 'slate'], [/user/i, 'users', 'slate'],
   [/password/i, 'key', 'slate'], [/exchange master/i, 'landmark', 'blue'], [/symbol|commodity master/i, 'hash', 'blue'],
   [/contract note/i, 'receipt', 'violet'], [/contract book|soda/i, 'list', 'violet'], [/contract/i, 'contract', 'blue'],
   [/scrip/i, 'trending', 'blue'], [/balance sheet group/i, 'layers', 'blue'], [/balance sheet/i, 'pie', 'indigo'],
